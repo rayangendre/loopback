@@ -913,7 +913,8 @@ def main() -> int:
     big[eb[is_big_edge]] = True
     signals = set(sc.signals)
     sig = np.array([o in signals for o in topo["node_osm"]], dtype=bool)
-    major = (sig | ((deg >= 3) & big)).astype(np.uint8)
+    # Bit 0: worth a short wait. Bit 1: that is a mapped traffic signal.
+    major = (sig | ((deg >= 3) & big)).astype(np.uint8) | (sig.astype(np.uint8) << 1)
 
     counts = {"nodes": N, "edges": E}
     arrays = [

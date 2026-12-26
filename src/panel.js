@@ -245,13 +245,14 @@ export function createPanel(h) {
     const sendBtn = mk("button", { type: "button", class: "btn primary block", "aria-expanded": "false", text: "Send to Strava or Garmin" });
     const sendMenu = mk("div", { class: "send-menu", hidden: true },
       mk("button", { type: "button", class: "btn", text: "Strava (GPX file)", onclick: () => sendFile(route, "gpx", stravaHelp) }),
-      mk("button", { type: "button", class: "btn", text: "Garmin (TCX file)", onclick: () => sendFile(route, "tcx", garminHelp) }));
+      mk("button", { type: "button", class: "btn", text: "Garmin (TCX file)", onclick: () => sendFile(route, "tcx", garminHelp) }),
+      stravaHelp, garminHelp);
     sendBtn.addEventListener("click", () => {
       const opening = sendMenu.hidden;
       sendMenu.hidden = !opening;
       sendBtn.setAttribute("aria-expanded", String(opening));
     });
-    const sendBlock = mk("div", { class: "send" }, sendBtn, sendMenu, stravaHelp, garminHelp);
+    const sendBlock = mk("div", { class: "send" }, sendBtn, sendMenu);
 
     // 4. Action row.
     const actions = mk("div", { class: "actions" },
@@ -289,26 +290,27 @@ export function createPanel(h) {
 
     // 6. Overview.
     const figs = [];
-    if (st.avgMovingMph != null) figs.push(fig(Number(st.avgMovingMph).toFixed(1) + " mph", "Average moving speed"));
-    if (st.steepest150Pct != null) figs.push(fig(Number(st.steepest150Pct).toFixed(1) + "%", "Steepest 150 m"));
+    if (st.avgMovingMph != null) figs.push(fig(u === "metric" ? (st.avgMovingMph * 1.609344).toFixed(1) + " km/h" : Number(st.avgMovingMph).toFixed(1) + " mph", "Average moving speed"));
+    if (st.steepest150Pct != null) figs.push(fig(Math.round(st.steepest150Pct) + "%", u === "metric" ? "Steepest 150 m" : "Steepest 500 ft"));
     if (st.highPointM != null) figs.push(fig(fmtElev(st.highPointM, u), "High point"));
-    if (st.backBy != null) figs.push(fig(String(st.backBy), "Back by"));
+    if (st.backBy != null) figs.push(fig(String(st.backBy), route.shape === "oneway" ? "There by, leaving now" : "Back by, leaving now"));
     if (st.sunset != null) figs.push(fig(String(st.sunset), "Sunset today"));
     if (st.trafficLights != null) figs.push(fig(String(st.trafficLights), "Traffic lights"));
 
     const rt = Array.isArray(st.roadTypes) ? st.roadTypes : null;
     const roadBlock = rt && rt.length ? (() => {
       const total = rt.reduce((a, r) => a + (r.distM || 0), 0) || 1;
-      const kls = (i) => "k" + (Math.min(i, 5) + 1);
+      const kls = (i) => "k" + (Math.min(rt[i].type != null ? rt[i].type : i, 5) + 1);
       return mk("div", { class: "section" }, mk("h3", { text: "Road types" }),
         mk("div", { class: "roadbar", role: "img", "aria-label": "Road types: " + rt.map((r) => r.label + " " + fmtDist(r.distM || 0, u)).join(", ") },
           rt.map((r, i) => mk("span", { class: kls(i), style: "width:" + ((r.distM || 0) / total) * 100 + "%" }))),
         mk("ul", { class: "legend", "aria-hidden": "true" },
-          rt.map((r, i) => mk("li", null, mk("i", { class: kls(i) }), mk("span", { text: r.label }), mk("b", { text: fmtDist(r.distM || 0, u) })))));
+          rt.map((r, i) => mk("li", null, mk("i", { class: kls(i) }), mk("span", { text: r.label }), mk("b", { text: pctOf(r.distM || 0, total) + "%" })))));
     })() : null;
 
     const overview = [
       figs.length ? mk("div", { class: "figgrid" }, figs) : null,
+      st.afterDark ? mk("p", { class: "after-dark", text: "You would finish after sunset. Bring lights." }) : null,
       route.shape === "outback" && route.out && route.back
         ? mk("p", { class: "hint", text: "Out: " + fmtElev(route.out.climbM, u) + " climbing in " + fmtDuration(route.out.timeS) + ". Back: " + fmtElev(route.back.climbM, u) + " in " + fmtDuration(route.back.timeS) + "." })
         : null,
@@ -377,11 +379,21 @@ export function createPanel(h) {
     const syncModes = () => {
       if (!chart) return;
       const cur = chart.mode();
+      drawKey(cur);
       for (const b of modeBtns) {
         const m = b.dataset.mode;
         b.setAttribute("aria-pressed", String(m === cur));
         b.disabled = !chart.available(m);
       }
+    };
+    const keyBox = mk("div", { class: "grade-key", "aria-hidden": "true" });
+    /** The colour key belongs to the current mode, and lists only what this ride has. */
+    const drawKey = (mode) => {
+      const pp = route.perPoint || {};
+      const rows = mode === "grade" ? GRADE_NAMES.map((t, i) => ["--g" + (i + 1), t])
+        : mode === "road" ? [...new Set(pp.road)].sort().map((i) => ["--k" + (i + 1), pp.roadLabels[i]])
+          : mode === "surface" ? [...new Set(pp.surface)].sort().map((i) => ["--k" + (i + 1), pp.surfaceLabels[i]]) : [];
+      keyBox.replaceChildren(...rows.map(([v, t]) => mk("span", null, mk("i", { style: "background:var(" + v + ")" }), t)));
     };
     const readout = mk("p", { class: "readout", "aria-live": "polite", text: "Move along the profile" });
     const chartBox = mk("div", { class: "elev-chart", style: "min-height:170px" });
@@ -389,8 +401,7 @@ export function createPanel(h) {
       mk("div", { class: "elev-modes", role: "group", "aria-label": "Colour the profile by" }, modeBtns),
       readout,
       chartBox,
-      mk("div", { class: "grade-key", "aria-hidden": "true" },
-        GRADE_NAMES.map((t, i) => mk("span", null, mk("i", { style: "background:var(--g" + (i + 1) + ")" }), t))));
+      keyBox);
 
     const useSlot = desktop && elevSlot;
     if (useSlot) {
@@ -398,17 +409,18 @@ export function createPanel(h) {
       elevSlot.replaceChildren(strip);
     }
 
-    box.append(
+    box.append(...[
       mk("div", { class: "detail-top" }, back),
       header,
       sendBlock,
       actions,
+      useSlot ? null : mk("div", { class: "elev-inline" }, strip),
       tablist,
       panels.overview,
       panels.climbs,
       panels.cues,
       panels.stops,
-      useSlot ? null : mk("div", { class: "elev-inline" }, strip));
+    ].filter(Boolean));
 
     chart = elevationChart(chartBox, route, {
       units: u,

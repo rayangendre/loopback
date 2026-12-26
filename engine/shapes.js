@@ -152,6 +152,84 @@ function findTurns(g, hs, nodeSeq, coordIdx, coords, cum) {
   return turns;
 }
 
+export const ROAD_TYPES = ['Bike path', 'Trail', 'Quiet street', 'Minor road', 'Main road'];
+export const SURFACE_TYPES = ['Paved', 'Smooth gravel', 'Rough', 'Not mapped'];
+/** Road type of a half-edge, from its map class and how busy it is. */
+function roadType(g, h) {
+  const c = g.cls(h);
+  if (c === 0 || c === 2) return 0;
+  if (c === 1 || c === 3) return 1;
+  if (c <= 7 || c === 12) return g.stress(h) <= 2 ? 2 : 3;
+  return c === 8 ? 3 : 4;
+}
+/** Signals closer together than this are one set of lights. */
+const SIGNAL_GAP_M = 40;
+const STEEP_M = 150;
+
+/** What the Overview shows, and the per-point series the elevation strip is coloured by. */
+function describeRoute(g, hs, nodeSeq, coordIdx, coords, cum, movingT) {
+  const n = coords.length, total = cum[n - 1] || 0;
+  const road = new Array(n).fill(0), surface = new Array(n).fill(0), nameAt = new Array(n).fill(0);
+  const names = [], nameId = new Map(), typeM = ROAD_TYPES.map(() => 0);
+  hs.forEach((h, k) => {
+    const t = roadType(g, h), s = g.surface(h), nm = g.name(h) || '';
+    if (!nameId.has(nm)) { nameId.set(nm, names.length); names.push(nm); }
+    typeM[t] += g.len(h);
+    for (let i = coordIdx[k]; i <= coordIdx[k + 1]; i++) { road[i] = t; surface[i] = s; nameAt[i] = nameId.get(nm); }
+  });
+  let lights = null;
+  if (g.hasSignals()) {
+    lights = 0;
+    let last = -Infinity;
+    for (let k = 0; k < nodeSeq.length; k++) {
+      if (!(g.nodeMajor[nodeSeq[k]] & 2)) continue;
+      const d = cum[coordIdx[k]];
+      if (d - last > SIGNAL_GAP_M) lights++;
+      last = d;
+    }
+  }
+  // Steepest uphill over any stretch of 150 m.
+  let steepest = 0, high = -Infinity, a = 0;
+  for (let i = 0; i < n; i++) {
+    if (coords[i][2] > high) high = coords[i][2];
+    while (a + 1 < i && cum[i] - cum[a + 1] >= STEEP_M) a++;
+    const run = cum[i] - cum[a];
+    if (run >= STEEP_M) {
+      // The point 150 m back, between two mapped points.
+      const over = run - STEEP_M, seg = cum[a + 1] - cum[a];
+      const e0 = coords[a][2] + (seg > 0 ? Math.min(1, over / seg) : 0) * (coords[a + 1][2] - coords[a][2]);
+      steepest = Math.max(steepest, (coords[i][2] - e0) / STEEP_M);
+    }
+  }
+  const moving = n ? movingT[n - 1] : 0;
+  return {
+    perPoint: {road, roadLabels: ROAD_TYPES, surface, surfaceLabels: SURFACE_TYPES, name: nameAt, names},
+    stats: {
+      avgMovingMph: moving > 0 ? total / moving / 0.44704 : null,
+      steepest150Pct: total >= STEEP_M ? steepest * 100 : null,
+      highPointM: n ? high : null,
+      trafficLights: lights,
+      roadTypes: ROAD_TYPES.map((label, i) => ({label, type: i, distM: typeM[i]})).filter((r) => r.distM > 0),
+    },
+  };
+}
+
+/** Name each climb after the road that covers most of it. Climbs on unnamed paths stay unnamed. */
+function nameClimbs(climbs, pp, cum) {
+  for (const c of climbs) {
+    const m = new Map();
+    for (let i = 1; i < cum.length; i++) {
+      if (cum[i] <= c.startM || cum[i] > c.endM) continue;
+      const nm = pp.names[pp.name[i]];
+      if (nm) m.set(nm, (m.get(nm) || 0) + cum[i] - cum[i - 1]);
+    }
+    let best = null, d = 0;
+    for (const [nm, v] of m) if (v > d) { best = nm; d = v; }
+    c.name = best;
+  }
+  return climbs;
+}
+
 /** Build the full route object from a list of half-edges (must be a connected walk). */
 function makeRoute(ctx, hs, o = {}) {
   const g = ctx.g;
@@ -191,7 +269,7 @@ function makeRoute(ctx, hs, o = {}) {
   }
   const cumT = rideTimes(coords, cum, {flatMph: ctx.flatMph, surfaceAt: (i) => segSurf[i] || 0});
   const delay = new Float64Array(n);
-  for (let k = 1; k < hs.length; k++) if (g.nodeMajor[nodeSeq[k]] === 1) delay[coordIdx[k]] += JUNCTION_DELAY_S;
+  for (let k = 1; k < hs.length; k++) if (g.nodeMajor[nodeSeq[k]] > 0) delay[coordIdx[k]] += JUNCTION_DELAY_S;
   // times[i] is cumulative seconds from the start, junction delays included.
   const times = new Array(n);
   let waited = 0;
@@ -205,6 +283,8 @@ function makeRoute(ctx, hs, o = {}) {
     const nm = g.name(h), L = g.len(h), last = roads[roads.length - 1];
     if (last && last.name === nm) last.distM += L; else roads.push({name: nm, distM: L});
   }
+
+  const {perPoint, stats} = describeRoute(g, hs, nodeSeq, coordIdx, coords, cum, cumT);
 
   const eles = coords.map((c) => c[2]);
   const whole = climbStats(eles, cum, 0, n - 1);
@@ -235,7 +315,7 @@ function makeRoute(ctx, hs, o = {}) {
     id: null, shape: ctx.shape, name: null, coords, cum, times, distM,
     climbM: whole.climbM, descM: whole.descM, timeS,
     stressM, surfaceM, assumedM, repeatedFrac: distM > 0 ? repeatM / distM : 0,
-    turns, roads, climbs: whole.climbs.filter((c) => c.gainM >= 15 && c.avgGrade >= 0.015), turnaround, out, back, viaIdx,
+    turns, roads, climbs: nameClimbs(whole.climbs.filter((c) => c.gainM >= 15 && c.avgGrade >= 0.015), perPoint, cum), perPoint, stats, turnaround, out, back, viaIdx,
     notes: [...(o.notes || [])],
     // edgeParts: [parent edge id, metres] per half-edge. halfEdges uses ids of virtual edges, which are only
     // valid until the next search; oneWayViolations is checked while they are live.
@@ -733,4 +813,47 @@ export async function* findRoutes(graph, places, req, opts = {}) {
     yield {type: 'route', route: r};
   }
   yield done(count, summary(ctx, count, res.note || null));
+}
+
+/**
+ * The same ride the other way round. Keeps to the same roads, and searches for a way around only where a
+ * one-way street makes that illegal. Needs route.halfEdges, so it works for a ride found with this graph.
+ */
+export function reverseRoute(graph, places, req, route) {
+  const g = graph;
+  g.resetVirtual();
+  const bike = req.bike || 'road';
+  const pts = route.coords, last = pts[pts.length - 1];
+  const own = (route.halfEdges || []).filter((h) => (h >> 1) < g.E);
+  if (!own.length) return null;
+  const from = g.snap([last[0], last[1]], bike), to = g.snap([pts[0][0], pts[0][1]], bike);
+  if (!from || !to) return null;
+  const ctx = {
+    g, places: places || [], req, shape: route.shape, bike, flatMph: req.flatMph || 17, start: [last[0], last[1]],
+    w: {...makeWeights({bike, traffic: req.traffic || 'balanced', hills: req.hills || 'any'}), turnM: TURN_COST_M},
+  };
+  const back = own.map((h) => h ^ 1).reverse();
+  const hs = [];
+  let cur = from.node, detour = false;
+  const go = (node) => {
+    if (cur === node) return true;
+    const r = astar(g, cur, node, ctx.w, {});
+    if (!r) return false;
+    for (const h of r.halfEdges) hs.push(h);
+    cur = node;
+    return true;
+  };
+  for (const h of back) {
+    if (!g.allowed(h)) { detour = true; continue; }
+    if (!go(g.tail(h))) continue;
+    hs.push(h);
+    cur = g.head_(h);
+  }
+  if (!go(to.node) || !hs.length) { g.resetVirtual(); return null; }
+  const r = makeRoute(ctx, hs, {notes: detour ? ['One-way streets make parts of this differ from the original direction.'] : []});
+  g.resetVirtual();
+  if (!r) return null;
+  r.id = route.id.endsWith('-rev') ? route.id.slice(0, -4) : route.id + '-rev';
+  r.name = r.id.endsWith('-rev') ? route.name + ', reversed' : route.name.replace(/, reversed$/, '');
+  return r;
 }

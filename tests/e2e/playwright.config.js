@@ -39,7 +39,7 @@ export default defineConfig({
       // A shorter phone, in WebKit (Safari's engine), so the sheet has to fit without scrolling.
       // Touch only: Playwright's WebKit mouse can land in the wrong place, and iPhones have no mouse.
       name: "webkit-small",
-      testMatch: "phone.spec.js",
+      testMatch: ["phone.spec.js", "ride.spec.js"],
       use: { browserName: "webkit", viewport: { width: 393, height: 659 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 },
     },
   ],

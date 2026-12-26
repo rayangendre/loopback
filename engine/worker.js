@@ -1,6 +1,6 @@
 // engine/worker.js: module Worker. Loads the graph, answers find, cancel, snap and search.
 import {parseGraph} from './graph.js';
-import {findRoutes} from './shapes.js';
+import {findRoutes, reverseRoute} from './shapes.js';
 
 let graph = null;
 let places = [];
@@ -47,6 +47,8 @@ self.onmessage = async (ev) => {
       const s = graph.snap(msg.point, msg.bike || 'road');
       graph.resetVirtual();
       self.postMessage({type: 'snapped', id: msg.id, point: s ? s.point : null, distM: s ? s.distM : null});
+    } else if (msg.type === 'reverse') {
+      self.postMessage({type: 'reversed', id: msg.id, route: graph ? reverseRoute(graph, places, msg.req, msg.route) : null});
     } else if (msg.type === 'near') {
       // Nearest known place to a point, for labels such as "Near Danville". Straight-line metres.
       const lon = msg.point[0], lat = msg.point[1];

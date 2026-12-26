@@ -393,20 +393,20 @@ details .help-body li + li { margin-top: 4px; }
 
 /* Route category colours */
 :root {
-  --k1: #cc3d1b;
-  --k2: #0b7a85;
-  --k3: #7b4ea3;
-  --k4: #9a7205;
-  --k5: #2f9e63;
+  --k1: #2f9e63;
+  --k2: #8a6fb8;
+  --k3: #2b8fa3;
+  --k4: #d9a21b;
+  --k5: #c8413b;
   --k6: #40545a;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --k1: #ff6a3c;
-    --k2: #3fc3cf;
-    --k3: #bb93e6;
-    --k4: #e3b842;
-    --k5: #5fc892;
+    --k1: #55c087;
+    --k2: #b79ce0;
+    --k3: #4fc0d0;
+    --k4: #f0bd45;
+    --k5: #ec6a63;
     --k6: #a9bab8;
   }
 }
@@ -561,3 +561,33 @@ details .help-body li + li { margin-top: 4px; }
 .elev-head .elev-chart { flex: 1 1 100%; width: 100%; height: 130px; min-height: 0; }
 .elev-chart .chart { display: block; width: 100%; height: 100%; }
 .tabs button { white-space: nowrap; }
+
+/* 3D button */
+.maplibregl-ctrl-group .btn-3d { font: 600 15px/1 var(--font); color: var(--text); }
+.maplibregl-ctrl-group .btn-3d[aria-pressed=true] { background-color: var(--accent); color: var(--on-accent); }
+
+/* Flyover: the map takes the whole screen, with one bar to read and stop */
+.flying .sheet, .flying .elev, .flying .role-menu { display: none !important; }
+.fly {
+  position: absolute; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 5;
+  display: flex; align-items: center; gap: 16px; max-width: calc(100% - 32px); padding: 8px 8px 8px 20px;
+  border-radius: 16px; background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: var(--shadow);
+}
+.fly span { min-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-variant-numeric: tabular-nums; }
+.after-dark { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--fill); font-size: 15px; }
+
+.ride-top { display: flex; align-items: flex-start; gap: 12px; }
+.ride-top .badge { flex: none; }
+.ride-top h2 { flex: 1; min-width: 0; font-size: 17px; line-height: 1.3; text-wrap: balance; }
+.ride-card .figures { grid-template-columns: auto auto auto; justify-content: space-between; margin-top: 8px; }
+.ride-card .fig .v, .ride-card .fig .v.small { font-size: 17px; line-height: 1.4; white-space: nowrap; }
+.tabs { gap: 0; justify-content: space-between; }
+.tabs button { padding: 0 8px; }
+.elev .grade-key { min-height: 20px; width: 100%; }
+.elev-inline .grade-key:empty { display: none; }
+.legend .k1 { background: var(--k1); }
+.legend .k2 { background: var(--k2); }
+.legend .k3 { background: var(--k3); }
+.legend .k4 { background: var(--k4); }
+.legend .k5 { background: var(--k5); }
+.legend .k6 { background: var(--k6); }

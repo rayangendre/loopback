@@ -168,6 +168,14 @@ export class Graph {
   stress(h) {
     return (this.edgeFlags[h >> 1] & 3) + 1;
   }
+  /** True when the data marks traffic signals (bit 1 of nodeMajor). Older data files do not. */
+  hasSignals() {
+    if (this._sig === undefined) {
+      this._sig = false;
+      for (let i = 0; i < this.N; i++) if (this.nodeMajor[i] & 2) { this._sig = true; break; }
+    }
+    return this._sig;
+  }
   /** 0 paved, 1 good unpaved, 2 rough, 3 unknown (treated as paved). */
   surface(h) {
     return (this.edgeFlags[h >> 1] >> 2) & 3;

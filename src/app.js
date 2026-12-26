@@ -4,6 +4,8 @@ import { DATA_DIR } from "../config.js";
 import * as store from "./store.js";
 import { createMap } from "./map.js";
 import { createPanel } from "./panel.js";
+import { saveTerrain, deleteTerrain } from "./map.js";
+import { sunset } from "./sun.js";
 import { shareOrDownload } from "./export.js";
 
 const M_PER_MI = 1609.344;
@@ -74,9 +76,13 @@ function lonLatOf(p) {
 
 /** Map padding for the area the bottom sheet covers on a phone. Desktop has no cover. */
 function coverPad() {
-  if (window.matchMedia("(min-width: 900px)").matches) return { top: 40, right: 40, bottom: 40, left: 40 };
+  if (window.matchMedia("(min-width: 900px)").matches) {
+    // Clear of the side panel, and of the elevation strip when it is open.
+    const strip = $("elev");
+    return { top: 48, right: 72, bottom: strip.hidden ? 40 : strip.offsetHeight + 40, left: 412 + 40 };
+  }
   const sheet = $("sheet");
-  const covered = Math.min(sheet.offsetHeight, window.innerHeight * 0.64);
+  const covered = Math.min(sheet.offsetHeight, window.innerHeight * 0.72);
   return { top: 40, right: 20, left: 20, bottom: covered + 16 };
 }
 
@@ -136,7 +142,7 @@ function onWorker(msg) {
     refresh();
     return;
   }
-  if (msg.type === "snapped" || msg.type === "places" || msg.type === "near") {
+  if (msg.type === "snapped" || msg.type === "places" || msg.type === "near" || msg.type === "reversed") {
     const p = pending.get(msg.id);
     if (p) { pending.delete(msg.id); p.resolve(msg); }
     return;
@@ -348,9 +354,79 @@ async function onFind(vals) {
 
 /* ---------- detail and saved rides ---------- */
 
+/** The clock figures: when you would be back if you left now, and tonight's sunset at the start. */
+function addClock(route) {
+  if (!route.stats) return;
+  const now = new Date();
+  const step = 5 * 60000;
+  const back = new Date(Math.ceil((now.getTime() + route.timeS * 1000) / step) * step);
+  const [lon, lat] = route.coords[0];
+  const set = sunset(now, lat, lon);
+  const clock = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  route.stats.backBy = clock(back);
+  route.stats.sunset = set ? clock(set) : null;
+  route.stats.afterDark = !!set && back > set;
+}
+
+let stopFlight = null;
+function endFlight() {
+  if (stopFlight) stopFlight();
+}
+
+function flyover(id) {
+  const route = state.routes.find((r) => r.id === id);
+  if (!route) return;
+  const bar = $("fly");
+  const u = state.settings.units;
+  document.body.classList.add("flying");
+  bar.hidden = false;
+  $("fly-stop").focus();
+  let shown = 0;
+  stopFlight = map.fly(route, {
+    onStep: (i, ll) => {
+      map.setCursor(ll);
+      const now = performance.now();
+      if (now - shown < 120) return;
+      shown = now;
+      const d = u === "metric" ? (route.cum[i] / 1000).toFixed(1) + " km" : (route.cum[i] / M_PER_MI).toFixed(1) + " mi";
+      const e = u === "metric" ? Math.round(route.coords[i][2]) + " m" : Math.round(route.coords[i][2] * 3.28084) + " ft";
+      const pp = route.perPoint;
+      const road = pp && pp.names ? pp.names[pp.name[i]] : "";
+      $("fly-read").textContent = d + ", " + e + (road ? ", " + road : "");
+    },
+    onEnd: () => {
+      stopFlight = null;
+      document.body.classList.remove("flying");
+      bar.hidden = true;
+      map.setCursor(null);
+      map.fit(route, coverPad());
+    },
+  });
+}
+
+async function reverse(id) {
+  const at = state.routes.findIndex((r) => r.id === id);
+  const route = state.routes[at];
+  if (!route) return;
+  if (!route.halfEdges) { toast("To reverse a saved ride, find it again first."); return; }
+  try {
+    await whenReady();
+    const res = await ask({ type: "reverse", route: { id: route.id, name: route.name, shape: route.shape, coords: route.coords, halfEdges: route.halfEdges },
+      req: { bike: state.bike, traffic: state.traffic, hills: state.hills, flatMph: state.settings.flatMph } });
+    if (!res.route) { toast("This ride can't be reversed: one-way streets block the way."); return; }
+    if (state.routes[at] !== route) return;
+    state.routes = state.routes.map((r, i) => (i === at ? res.route : r));
+    openRoute(res.route.id);
+    toast("Reversed.");
+  } catch (e) {
+    toast("Could not reverse this ride.");
+  }
+}
+
 function openRoute(id) {
   const route = state.routes.find((r) => r.id === id);
   if (!route) return;
+  addClock(route);
   state.activeId = id;
   state.detailId = id;
   state.detailFrom = "results";
@@ -367,6 +443,7 @@ function reloadSaved() {
 function openSaved(id) {
   const ride = state.savedRides.find((r) => r.id === id);
   if (!ride || !ride.route) return;
+  addClock(ride.route);
   if (state.detailFrom !== "saved") state.resultsBackup = state.routes;
   state.routes = [ride.route];
   state.activeId = ride.route.id;
@@ -398,6 +475,8 @@ async function offlineGo() {
     const info = await store.saveBasemap(basemapUrl(), (p) => {
       if (p.total) panel.setOfflineStatus("Downloading the map... " + Math.round((p.loaded / p.total) * 100) + "%");
     });
+    panel.setOfflineStatus("Downloading the hills...");
+    await saveTerrain();
     state.offline = { saved: true, savedAt: info.savedAt ? info.savedAt.slice(0, 10) : "" };
     $("offline-confirm").hidden = true;
     const blob = await store.getBasemapBlob();
@@ -523,6 +602,8 @@ function wirePanel() {
     onSummary: () => { state.view = "form"; refresh(); },
     onBackToResults: () => { if (state.routes.length) { state.view = "results"; refresh(); } },
     onOpen: (id) => openRoute(id),
+    onFlyover: (id) => flyover(id),
+    onReverse: (id) => reverse(id),
     onOpenSaved: (id) => openSaved(id),
     onRemoveSaved: (id) => {
       store.deleteRide(id);
@@ -619,6 +700,7 @@ function wirePanel() {
     onOfflineGo: () => offlineGo(),
     onOfflineRemove: () => {
       store.deleteBasemap().then(() => {
+        deleteTerrain().catch(() => {});
         map.setBasemapBlob(null);
         state.offline = { saved: false };
         panel.setOfflineStatus("Removed.");
@@ -627,6 +709,8 @@ function wirePanel() {
     },
   });
   panel.bind();
+  $("fly-stop").addEventListener("click", endFlight);
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") endFlight(); });
 }
 
 /** Tells the user when a new service worker has taken over. The first install does not count. */
@@ -661,6 +745,11 @@ async function boot() {
       if (state.view === "settings") return;
       panel.showMapMenu(state, point, lonlat, $("map").getBoundingClientRect(), $("app").getBoundingClientRect());
     },
+    // Keep the ride in view when the map tilts or flattens.
+    on3D: () => {
+      const route = state.view === "form" ? null : state.routes.find((r) => r.id === state.activeId);
+      if (route) map.fit(route, coverPad());
+    },
     onMarkerMoved: (i, lonlat) => {
       const pts = mapPoints();
       if (pts[i]) setPoint(pts[i].ref, lonlat);
@@ -688,6 +777,10 @@ async function boot() {
     state,
     centerOn: (ll, zoom) => map.centerOn(ll, zoom, coverPad()),
     project: (ll) => map.project(ll),
+    is3D: () => map.is3D(),
+    pitch: () => map.map.getPitch(),
+    bearing: () => map.map.getBearing(),
+    terrainAt: (ll) => map.map.queryTerrainElevation(ll),
     mapLoaded: () => map.map.loaded(),
     mapCanvas: () => !!map.map.getCanvas(),
   };

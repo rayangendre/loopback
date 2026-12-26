@@ -133,6 +133,8 @@ export function elevationChart(el, route, opts = {}) {
   }
 
   function roadAt(i) {
+    const pp = route.perPoint || {};
+    if (Array.isArray(pp.name) && Array.isArray(pp.names)) return pp.names[pp.name[i]] || null;
     if (!series.road) return null;
     return series.road.labels[series.road.values[i]] || null;
   }
@@ -225,18 +227,23 @@ export function elevationChart(el, route, opts = {}) {
       label(x, H - 6, v + (v === Math.round(span) ? " " + distUnit : ""), v === 0 ? "start" : "middle");
     }
 
-    // Named climbs, labelled at their tops
-    (route.climbs || []).forEach((c, k) => {
+    // Named climbs, labelled at their tops. The biggest go first; a label that would touch another is left out.
+    const taken = [];
+    (route.climbs || []).map((c, k) => ({ c, k })).sort((p, q) => q.c.gainM - p.c.gainM).forEach(({ c, k }) => {
       let i0 = 0;
       while (i0 < n - 1 && cum[i0] < c.startM) i0++;
       let i1 = i0;
       while (i1 < n - 1 && cum[i1] < c.endM) i1++;
       let peak = i0;
       for (let i = i0; i <= i1; i++) if (ele[i] > ele[peak]) peak = i;
-      const x = Math.min(W - PAD.r - 28, Math.max(PAD.l + 28, xOf(cum[peak])));
+      const text = c.name || "Climb " + (k + 1);
+      const half = text.length * 3.6 + 6;
+      const x = Math.min(W - PAD.r - half, Math.max(PAD.l + half, xOf(cum[peak])));
       const y = Math.max(12, yOf(ele[peak]) - 8);
       el_("circle", { cx: xOf(cum[peak]), cy: yOf(ele[peak]), r: 3, fill: "var(--text)" });
-      label(x, y, c.name || "Climb " + (k + 1), "middle").style.fill = "var(--text)";
+      if (taken.some((t) => Math.abs(t.x - x) < t.half + half && Math.abs(t.y - y) < 16)) return;
+      taken.push({ x, y, half });
+      label(x, y, text, "middle").style.fill = "var(--text)";
     });
 
     // Scrub cursor

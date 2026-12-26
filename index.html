@@ -21,7 +21,7 @@
     <form id="gate-form" class="gate-form" novalidate>
       <h1 id="gate-title" class="gate-title">Loopback</h1>
       <label for="code" class="sr-only">Access code</label>
-      <input id="code" name="code" type="password" placeholder="Access code" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+      <input id="code" name="code" type="text" placeholder="Access code" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
       <p id="gate-error" role="alert" class="error"></p>
       <button type="submit" class="btn primary block">Unlock</button>
     </form>
@@ -30,6 +30,10 @@
   <div id="app" hidden>
     <div id="map" class="map" aria-label="Map. Tap a spot to set a start, a pass-through point or an end."></div>
     <div id="map-menu" class="role-menu" hidden role="group" aria-label="Use this spot as"></div>
+    <div id="fly" class="fly" hidden role="group" aria-label="Flyover">
+      <span id="fly-read">Starting</span>
+      <button id="fly-stop" type="button" class="btn">Stop</button>
+    </div>
     <div id="elev" class="elev" hidden aria-label="Elevation profile"></div>
 
 

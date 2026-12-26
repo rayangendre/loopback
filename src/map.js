@@ -103,6 +103,69 @@ class WholeFileSource {
   }
 }
 
+/** Heights for 3D and hill shading: read from the saved copy when there is one, otherwise by byte range. */
+class TerrainSource {
+  /** @param {string} url */
+  constructor(url) {
+    this.url = url;
+    this.net = new (/** @type {any} */ (window).pmtiles.FetchSource)(url);
+    this.saved = null;
+  }
+  getKey() {
+    return "terrain";
+  }
+  async getBytes(offset, length, signal, etag) {
+    if (!this.saved) this.saved = savedTerrain(this.url).catch(() => null);
+    const blob = await this.saved;
+    if (blob) return { data: await blob.slice(offset, offset + length).arrayBuffer() };
+    return this.net.getBytes(offset, length, signal, etag);
+  }
+}
+const TERRAIN_CACHE = "loopback-basemap";
+async function savedTerrain(url) {
+  if (typeof caches === "undefined") return null;
+  const hit = await (await caches.open(TERRAIN_CACHE)).match(url);
+  return hit ? hit.blob() : null;
+}
+/** Keep a copy of the terrain on the device, next to the saved map. */
+export async function saveTerrain() {
+  const url = abs("data/terrain.pmtiles");
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Terrain download failed (" + res.status + ").");
+  await (await caches.open(TERRAIN_CACHE)).put(url, res);
+}
+export async function deleteTerrain() {
+  if (typeof caches !== "undefined") await (await caches.open(TERRAIN_CACHE)).delete(abs("data/terrain.pmtiles"));
+}
+const EXAGGERATION = 1.4;
+const PITCH_3D = 58;
+
+/** The 3D button, in the same group style as the zoom buttons. */
+class ThreeDControl {
+  constructor(onToggle) {
+    this.onToggle = onToggle;
+  }
+  onAdd() {
+    this.box = document.createElement("div");
+    this.box.className = "maplibregl-ctrl maplibregl-ctrl-group";
+    this.btn = document.createElement("button");
+    this.btn.type = "button";
+    this.btn.className = "btn-3d";
+    this.btn.textContent = "3D";
+    this.btn.setAttribute("aria-label", "3D map");
+    this.btn.setAttribute("aria-pressed", "false");
+    this.btn.addEventListener("click", () => this.onToggle());
+    this.box.append(this.btn);
+    return this.box;
+  }
+  onRemove() {
+    this.box.remove();
+  }
+  set(on) {
+    this.btn.setAttribute("aria-pressed", String(on));
+  }
+}
+
 /** Area the backdrop covers. The map stops here, so it never shows blank space. Same box as pipeline/config. */
 const BACKDROP_BBOX = [-125, 32, -113, 42.5];
 
@@ -123,6 +186,7 @@ function ensureProtocol() {
   if (!lib) throw new Error("PMTiles script did not load");
   protocol = new lib.Protocol();
   protocol.add(new lib.PMTiles(new WholeFileSource(abs("data/backdrop.pmtiles"), "backdrop")));
+  protocol.add(new lib.PMTiles(new TerrainSource(abs("data/terrain.pmtiles"))));
   maplibregl.addProtocol("pmtiles", protocol.tile);
   protocolReady = true;
   return protocol;
@@ -136,15 +200,27 @@ function buildStyle(dark, source) {
   const base = dark ? basemaps.namedFlavor("dark") : basemaps.namedFlavor("light");
   const flavor = Object.assign({}, base, dark ? DARK_TINT : LIGHT_TINT);
   const detail = basemaps.layers("protomaps", flavor, { lang: "en" });
+  const over = detail.filter((l) => l.type !== "background");
+  // Shade the hills above the land and parks, below the roads and names.
+  const at = Math.max(0, over.findIndex((l) => l.id.startsWith("roads_")));
+  over.splice(at, 0, { id: "hills", type: "hillshade", source: "hills", paint: {
+    "hillshade-exaggeration": dark ? 0.45 : 0.32,
+    "hillshade-shadow-color": dark ? "#05090a" : "#51655c",
+    "hillshade-highlight-color": dark ? "#33484a" : "#ffffff",
+    "hillshade-accent-color": dark ? "#0b1416" : "#7d9186",
+  } });
+  const heights = () => ({ type: "raster-dem", url: "pmtiles://terrain", tileSize: 256, encoding: "terrarium" });
   return {
     version: 8,
     glyphs: abs("vendor/fonts/") + "{fontstack}/{range}.pbf",
     sprite: abs("vendor/sprites/v4/" + (dark ? "dark" : "light")),
     sources: {
+      terrain: heights(),
+      hills: heights(),
       backdrop: { type: "vector", url: "pmtiles://backdrop" },
       protomaps: { type: "vector", url: source, attribution: ATTRIBUTION },
     },
-    layers: [...detail.filter((l) => l.type === "background"), ...backdropLayers(flavor), ...detail.filter((l) => l.type !== "background")],
+    layers: [...detail.filter((l) => l.type === "background"), ...backdropLayers(flavor), ...over],
   };
 }
 
@@ -184,22 +260,38 @@ export function createMap(container, opts = {}) {
     maxBounds: [[BACKDROP_BBOX[0], BACKDROP_BBOX[1]], [BACKDROP_BBOX[2], BACKDROP_BBOX[3]]],
     // Three pixels per point costs a phone more than twice the drawing of two, and looks the same on a map.
     pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-    maxPitch: 0,
+    maxPitch: 70,
     dragRotate: false,
     touchPitch: false,
+    pitchWithRotate: true,
     // Attribution is added below at top-left, so the bottom sheet can never cover it.
     attributionControl: false,
   });
   // North stays up: there is no compass to straighten a map turned by a pinch.
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
+  let three = false;
+  let flight = null;
+  const calm = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  /** Turn the terrain on or off. In 3D the map may be turned and tilted; leaving 3D puts north back up. */
+  function set3D(on, move = true) {
+    three = on;
+    button3D.set(on);
+    map.setTerrain(on ? { source: "terrain", exaggeration: EXAGGERATION } : null);
+    for (const [handler, yes, no] of [[map.dragRotate, "enable", "disable"], [map.touchPitch, "enable", "disable"],
+      [map.touchZoomRotate, "enableRotation", "disableRotation"], [map.keyboard, "enableRotation", "disableRotation"]]) handler[on ? yes : no]();
+    if (move) map.easeTo({ pitch: on ? PITCH_3D : 0, bearing: on ? map.getBearing() : 0, duration: calm() ? 0 : 700 });
+  }
+  const button3D = new ThreeDControl(() => { if (!flight) { set3D(!three); if (opts.on3D) opts.on3D(three); } });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  map.addControl(button3D, "top-right");
   map.addControl(new maplibregl.AttributionControl({ compact: false }), "top-left");
 
   map.on("click", (e) => onTap([e.lngLat.lng, e.lngLat.lat], { x: e.point.x, y: e.point.y }));
 
   // A new style (theme change or a local basemap) drops our layers, so add them back here.
   map.on("style.load", () => {
+    if (three) map.setTerrain({ source: "terrain", exaggeration: EXAGGERATION });
     if (!map.getSource("routes")) {
       map.addSource("routes", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({ id: "routes-other", type: "line", source: "routes", filter: ["!", ["get", "active"]],
@@ -298,8 +390,17 @@ export function createMap(container, opts = {}) {
       }
       const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       clearPadding();
+      if (three) {
+        // Tilted, the box needs a little more room, and its middle must sit in the middle of the uncovered map.
+        const room = { top: pad.top ?? 40, right: pad.right ?? 30, bottom: pad.bottom ?? 40, left: pad.left ?? 30 };
+        const cam = map.cameraForBounds([[w, s], [e, n]], { padding: room, maxZoom: 15 });
+        if (cam) map.easeTo({ center: [(w + e) / 2, (s + n) / 2], zoom: cam.zoom - 0.15, pitch: PITCH_3D, bearing: map.getBearing(), padding: room, duration: reduce ? 0 : 700 });
+        return;
+      }
       map.fitBounds([[w, s], [e, n]], {
         padding: { top: pad.top ?? 40, right: pad.right ?? 30, bottom: pad.bottom ?? 40, left: pad.left ?? 30 },
+        pitch: 0,
+        bearing: 0,
         maxZoom: 15,
         duration: reduce ? 0 : 500,
       });
@@ -317,6 +418,61 @@ export function createMap(container, opts = {}) {
       if (p.y > 24 && p.y < covered - 30) return;
       const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       map.easeTo({ center: lonlat, padding: pad || {}, duration: reduce ? 0 : 400 });
+    },
+    set3D,
+    is3D: () => three,
+    /**
+     * Ride along a route from above, in 3D. onStep gets the point index; onEnd runs once, however it ends.
+     * @returns {() => void} stop
+     */
+    fly(route, { onStep = () => {}, onEnd = () => {} } = {}) {
+      if (flight) flight();
+      const was3D = three;
+      const { coords, cum } = route;
+      const total = cum[cum.length - 1];
+      const at = (d) => {
+        const x = Math.max(0, Math.min(total, d));
+        let lo = 0, hi = cum.length - 1;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < x) lo = mid + 1; else hi = mid; }
+        const i = Math.max(1, lo), seg = cum[i] - cum[i - 1], t = seg > 0 ? (x - cum[i - 1]) / seg : 0;
+        return { i, ll: [coords[i - 1][0] + t * (coords[i][0] - coords[i - 1][0]), coords[i - 1][1] + t * (coords[i][1] - coords[i - 1][1])] };
+      };
+      // The camera follows a smoothed line, so tight corners do not swing it about.
+      const smooth = (d) => { let x = 0, y = 0; for (let k = -3; k <= 3; k++) { const p = at(d + k * 120).ll; x += p[0]; y += p[1]; } return [x / 7, y / 7]; };
+      const heading = (a, b) => Math.atan2((b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180), b[1] - a[1]) * 180 / Math.PI;
+      const secs = Math.max(20, Math.min(100, (total / 1609) * 2.4));
+      let raf = 0, begun = 0, last = 0, done = false;
+      let bearing = heading(smooth(0), smooth(900));
+      const finish = () => {
+        if (done) return;
+        done = true;
+        cancelAnimationFrame(raf);
+        flight = null;
+        if (!was3D) set3D(false, false);
+        map.jumpTo({ pitch: was3D ? PITCH_3D : 0, bearing: 0 });
+        onEnd();
+      };
+      flight = finish;
+      set3D(true, false);
+      clearPadding();
+      const frame = (now) => {
+        if (done) return;
+        if (!begun) begun = last = now;
+        const dt = Math.min(0.1, (now - last) / 1000);
+        last = now;
+        const d = ((now - begun) / 1000 / secs) * total;
+        const here = smooth(d);
+        const turn = ((heading(here, smooth(d + 900)) - bearing + 540) % 360) - 180;
+        if (total - d > 200) bearing += turn * Math.min(1, dt * 1.2);
+        const p = at(d);
+        onStep(p.i, p.ll);
+        map.jumpTo({ center: here, zoom: 13.6, pitch: 62, bearing });
+        if (d >= total) { finish(); return; }
+        raf = requestAnimationFrame(frame);
+      };
+      map.jumpTo({ center: smooth(0), zoom: 13.6, pitch: 62, bearing });
+      raf = requestAnimationFrame(frame);
+      return finish;
     },
     /** Screen position of a point, relative to the map container. */
     project(lonlat) {
