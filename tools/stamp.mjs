@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Rewrites the VERSION and FILES lines in sw.js from the current files.
 // VERSION is the first 16 hex characters of a SHA-256 over every precached file's path and content.
-// FILES is the app shell plus the data files. The basemap (.pmtiles) is never listed.
+// FILES is the app shell plus the data files. The detailed map (basemap.pmtiles) is never listed.
 import { createHash } from 'node:crypto';
 import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SHELL_FILES = ['index.html', 'style.css', 'config.js', 'manifest.webmanifest', 'gate.json', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const SHELL_DIRS = ['src', 'engine', 'vendor'];
-const DATA_FILES = ['data/graph.bin.gz', 'data/places.json.gz', 'data/meta.json'];
-const NEVER = /\.pmtiles$|\.DS_Store$|^engine\/cli\.js$/;
+const DATA_FILES = ['data/graph.bin.gz', 'data/places.json.gz', 'data/meta.json', 'data/backdrop.pmtiles'];
+const NEVER = /basemap\.pmtiles$|\.DS_Store$|^engine\/cli\.js$/;
 
 async function exists(rel) {
   try {

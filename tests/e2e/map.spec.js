@@ -34,3 +34,26 @@ test("the map attribution names OpenStreetMap with its copyright link, and stays
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
   expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
 });
+
+test("dragging moves the map as far as the pointer, and a backdrop covers land outside the region", async ({ page }) => {
+  await page.addInitScript((hash) => { localStorage.setItem("loopback:gate", hash); }, gate.hash);
+  await page.goto("./");
+  await page.waitForFunction(() => window.__loopback && window.__loopback.state.loading === false, null, { timeout: 240000 });
+  const backdrop = await page.request.get("./data/backdrop.pmtiles");
+  expect(backdrop.ok()).toBe(true);
+  // Sacramento is outside the detailed map.
+  const spot = [-121.49, 38.58];
+  await page.evaluate((ll) => window.__loopback.centerOn(ll, 10), spot);
+  await expect.poll(() => page.evaluate(() => window.__loopback.mapLoaded()), { timeout: 30000 }).toBe(true);
+  const box = await page.locator("#map").boundingBox();
+  const before = await page.evaluate((ll) => window.__loopback.project(ll), spot);
+  const x = box.x + box.width * 0.5, y = box.y + box.height * 0.2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 120, y + 40, { steps: 12 });
+  await page.waitForTimeout(300);
+  const after = await page.evaluate((ll) => window.__loopback.project(ll), spot);
+  await page.mouse.up();
+  expect(Math.abs(after.x - before.x + 120)).toBeLessThan(8);
+  expect(Math.abs(after.y - before.y - 40)).toBeLessThan(8);
+});

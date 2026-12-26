@@ -967,6 +967,7 @@ def main() -> int:
     if not args.skip_basemap:
         basemap_date = basemap(bbox, reg["basemap_maxzoom"], basemap_path)
         basemap_bytes = basemap_path.stat().st_size
+        basemap(CFG["backdrop"]["bbox"], CFG["backdrop"]["maxzoom"], out_dir / "backdrop.pmtiles")
         if basemap_bytes > CFG["limits"]["basemap_budget_mb"] * 1e6:
             log(f"  WARNING: basemap {fmt_mb(basemap_bytes)} is over the {CFG['limits']['basemap_budget_mb']} MB budget")
     elif prev_meta.exists():

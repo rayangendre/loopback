@@ -115,6 +115,8 @@ async function whenReady() {
   if (!state.loading) return;
   toast("Loading the roads. This will finish on its own.", 6000);
   await ready;
+  const note = $("toast");
+  if (note.textContent.startsWith("Loading the roads")) note.hidden = true;
 }
 
 function ask(msg) {

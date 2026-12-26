@@ -16,6 +16,11 @@ basemap_maxzoom = 15
 bbox = [-123.10, 36.90, -121.50, 38.40]
 basemap_maxzoom = 13
 
+# The backdrop drawn under the detailed map. Keep the box the same as BACKDROP_BBOX in src/map.js.
+[backdrop]
+bbox = [-125.0, 32.0, -113.0, 42.5]
+maxzoom = 8
+
 [limits]
 basemap_budget_mb = 60
 graph_budget_mb = 15

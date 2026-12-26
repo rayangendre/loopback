@@ -78,6 +78,42 @@ class BlobSource {
   }
 }
 
+/** The backdrop: a small California map, loaded once in full, so there is always something under the detailed tiles. */
+class WholeFileSource {
+  /** @param {string} url @param {string} key */
+  constructor(url, key) {
+    this.url = url;
+    this.key = key;
+    this.blob = null;
+  }
+  getKey() {
+    return this.key;
+  }
+  async getBytes(offset, length) {
+    if (!this.blob) {
+      this.blob = fetch(this.url).then((r) => {
+        if (!r.ok) throw new Error("Backdrop map did not load: " + r.status);
+        return r.blob();
+      });
+      // A failed download is tried again on the next request.
+      this.blob.catch(() => { this.blob = null; });
+    }
+    const data = await (await this.blob).slice(offset, offset + length).arrayBuffer();
+    return { data };
+  }
+}
+
+/** Area the backdrop covers. The map stops here, so it never shows blank space. Same box as pipeline/config. */
+const BACKDROP_BBOX = [-125, 32, -113, 42.5];
+
+/** Plain land, water, main roads and town names, drawn under the detailed map. */
+function backdropLayers(flavor) {
+  return basemaps.layers("backdrop", flavor, { lang: "en" })
+    .filter((l) => l.type !== "background")
+    .filter((l) => (l.type === "symbol" ? l.id.startsWith("places_") : !/building|minor|link|other|tunnel|bridge|casing|pier|runway|taxiway/.test(l.id)))
+    .map((l) => Object.assign({}, l, { id: "backdrop-" + l.id }));
+}
+
 let protocolReady = false;
 let protocol = null;
 
@@ -86,6 +122,7 @@ function ensureProtocol() {
   const lib = /** @type {any} */ (window).pmtiles;
   if (!lib) throw new Error("PMTiles script did not load");
   protocol = new lib.Protocol();
+  protocol.add(new lib.PMTiles(new WholeFileSource(abs("data/backdrop.pmtiles"), "backdrop")));
   maplibregl.addProtocol("pmtiles", protocol.tile);
   protocolReady = true;
   return protocol;
@@ -98,14 +135,16 @@ function ensureProtocol() {
 function buildStyle(dark, source) {
   const base = dark ? basemaps.namedFlavor("dark") : basemaps.namedFlavor("light");
   const flavor = Object.assign({}, base, dark ? DARK_TINT : LIGHT_TINT);
+  const detail = basemaps.layers("protomaps", flavor, { lang: "en" });
   return {
     version: 8,
     glyphs: abs("vendor/fonts/") + "{fontstack}/{range}.pbf",
     sprite: abs("vendor/sprites/v4/" + (dark ? "dark" : "light")),
     sources: {
+      backdrop: { type: "vector", url: "pmtiles://backdrop" },
       protomaps: { type: "vector", url: source, attribution: ATTRIBUTION },
     },
-    layers: basemaps.layers("protomaps", flavor, { lang: "en" }),
+    layers: [...detail.filter((l) => l.type === "background"), ...backdropLayers(flavor), ...detail.filter((l) => l.type !== "background")],
   };
 }
 
@@ -142,12 +181,18 @@ export function createMap(container, opts = {}) {
     zoom: 8,
     minZoom: 5,
     maxZoom: 16,
+    maxBounds: [[BACKDROP_BBOX[0], BACKDROP_BBOX[1]], [BACKDROP_BBOX[2], BACKDROP_BBOX[3]]],
+    // Three pixels per point costs a phone more than twice the drawing of two, and looks the same on a map.
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     maxPitch: 0,
     dragRotate: false,
     touchPitch: false,
     // Attribution is added below at top-left, so the bottom sheet can never cover it.
     attributionControl: false,
   });
+  // North stays up: there is no compass to straighten a map turned by a pinch.
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
   map.addControl(new maplibregl.AttributionControl({ compact: false }), "top-left");
 
