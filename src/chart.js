@@ -106,7 +106,7 @@ export function elevationChart(el, route, opts = {}) {
     const d = fmtDist(cum[i], units);
     const e = fmtElev(ele[i], units);
     const g = grade[i].toFixed(1);
-    return d + " · " + e + " · grade " + g + "%";
+    return d + ", " + e + ", grade " + g + "%";
   }
 
   function draw() {
@@ -121,7 +121,7 @@ export function elevationChart(el, route, opts = {}) {
     for (let i = 0; i < n; i++) area += " L" + xOf(cum[i]).toFixed(1) + " " + yOf(ele[i]).toFixed(1);
     area += " L" + xOf(cum[n - 1]).toFixed(1) + " " + base + " Z";
     const areaPath = el_("path", { d: area });
-    areaPath.style.fill = "var(--paper-3)";
+    areaPath.style.fill = "var(--fill)";
     areaPath.style.stroke = "none";
 
     // Grade-coloured runs
@@ -150,20 +150,18 @@ export function elevationChart(el, route, opts = {}) {
     // Axes
     el_("line", { x1: PAD.l, y1: base, x2: W - PAD.r, y2: base, stroke: "currentColor", "stroke-width": 1 });
     const label = (x, y, text, anchor) => {
-      const t = el_("text", { x, y, "text-anchor": anchor || "start", "font-size": 12, fill: "currentColor" });
+      const t = el_("text", { x, y, "text-anchor": anchor || "start", "font-size": 13, fill: "currentColor" });
       t.textContent = text;
       t.style.fontVariantNumeric = "tabular-nums";
       return t;
     };
     label(4, PAD.t + 10, fmtElev(eMax, units));
-    label(4, base - 4, fmtElev(eMin, units));
-    label(PAD.l, H - 6, "0");
     label(W - PAD.r, H - 6, fmtDist(total, units), "end");
 
     // Cursor
     const cx = xOf(cum[index]);
     el_("line", { x1: cx, y1: PAD.t, x2: cx, y2: base, stroke: "currentColor", "stroke-width": 2 });
-    el_("circle", { cx, cy: yOf(ele[index]), r: 6, fill: "var(--ink)", stroke: "var(--paper)", "stroke-width": 2 });
+    el_("circle", { cx, cy: yOf(ele[index]), r: 6, fill: "var(--text)", stroke: "var(--surface)", "stroke-width": 2 });
     svg.setAttribute("aria-valuenow", String(index));
     svg.setAttribute("aria-valuetext", describe(index));
   }

@@ -1,14 +1,14 @@
-// Panel: the form, points list, saved rides, route cards, route detail and settings.
-// Renders from the state that app.js owns and reports user actions through handlers.
-import { elevationChart, fmtDist, fmtElev, fmtDuration, fmtTimeRange } from "./chart.js";
+// Panel: the sheet's markup behaviour. Renders from the state app.js owns and reports user actions through handlers.
+import { elevationChart, fmtDist, fmtElev, fmtDuration } from "./chart.js";
 import { toGPX, toTCX, shareOrDownload, fileBase } from "./export.js";
 import { LINKS } from "../config.js";
 
 const SHAPE_LABEL = { loop: "Loop", outback: "Out and back", oneway: "One way" };
-const STRESS_NAMES = ["Low stress", "Medium", "High", "Very high"];
-const SURFACE_LABEL = { paved: "Paved", good: "Good unpaved", rough: "Rough unpaved", unknown: "Not mapped (treated as paved)" };
+const STRESS_NAMES = ["Quiet roads", "Some traffic", "Busy", "Very busy"];
+const SURFACE_LABEL = { paved: "Paved", good: "Good unpaved", rough: "Rough unpaved", unknown: "Not mapped" };
 const SURFACE_KEYS = ["paved", "good", "rough", "unknown"];
 const GRADE_NAMES = ["under 3%", "3 to 6%", "6 to 10%", "over 10%"];
+const SVG_NS = "http://www.w3.org/2000/svg";
 
 /** Small DOM builder. Text is always set with textContent, never innerHTML. */
 function mk(tag, props, ...kids) {
@@ -31,39 +31,57 @@ function mk(tag, props, ...kids) {
   return node;
 }
 
-const $ = (id) => document.getElementById(id);
-/** Position along a ride, always to one decimal. */
-const distAt = (m, units) => (m / (units === "metric" ? 1000 : 1609.344)).toFixed(1);
-
-/** Roads worth listing: short unnamed links are dropped and a road split by one becomes a single entry. */
-function mainRoads(roads) {
-  const out = [];
-  for (const r of roads) {
-    if (r.distM < (r.name ? 80 : 400)) continue;
-    const last = out[out.length - 1];
-    if (last && last.name === r.name) last.distM += r.distM;
-    else out.push({ name: r.name, distM: r.distM });
-  }
-  return out;
+/** Short durations for the figures: 1h 45m, 2h, 40m. */
+function shortDur(s) {
+  const mins = Math.max(1, Math.round(s / 60));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h === 0) return m + "m";
+  return m ? h + "h " + m + "m" : h + "h";
+}
+/** Time range for a planned ride, plus or minus 8%, rounded to 5 minutes. */
+function timeRange(s) {
+  const lo = Math.max(60, Math.round((s * 0.92) / 300) * 300);
+  const hi = Math.max(lo + 300, Math.round((s * 1.08) / 300) * 300);
+  return shortDur(lo) + " to " + shortDur(hi);
 }
 
+/** Chevron for the back button, drawn as SVG. */
+function chevron() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS(SVG_NS, "path");
+  p.setAttribute("d", "M15 5l-7 7 7 7");
+  svg.append(p);
+  return svg;
+}
+
+const $ = (id) => document.getElementById(id);
 const pctOf = (part, total) => (total ? Math.round((part / total) * 100) : 0);
 const distNum = (m, units) => fmtDist(m, units).replace(/ (mi|km)$/, "");
 const elevNum = (m, units) => fmtElev(m, units).replace(/ (ft|m)$/, "");
+const distUnit = (units) => (units === "metric" ? "km" : "mi");
+const elevUnit = (units) => (units === "metric" ? "m" : "ft");
 const coordText = (p) => p.lat.toFixed(4) + ", " + p.lon.toFixed(4);
 /** A point's name: its label ("Near Danville", "My location") or its coordinates. */
 const where = (p) => p.label || coordText(p);
 
-function stressBlock(route, units) {
+/** Traffic bar: four stress levels, quiet to very busy. */
+function trafficBar(route, tall) {
   const total = route.distM || 1;
   const parts = route.stressM || [0, 0, 0, 0];
   const pct = parts.map((m) => pctOf(m, total));
-  const label = "Stress: " + pct.map((p, i) => p + "% " + STRESS_NAMES[i].toLowerCase()).join(", ");
-  const bar = mk("div", { class: "stress-bar", role: "img", "aria-label": label },
+  const label = "Traffic: " + pct.map((p, i) => p + "% " + STRESS_NAMES[i].toLowerCase()).join(", ");
+  return mk("div", { class: "traffic-bar" + (tall ? " tall" : ""), role: "img", "aria-label": label },
     parts.map((m, i) => mk("span", { class: "stress-" + (i + 1), style: "width:" + (m / total) * 100 + "%" })));
-  const legend = mk("div", { class: "stress-legend", "aria-hidden": "true" },
-    pct.map((p, i) => mk("div", null, mk("b", { text: p + "%" }), STRESS_NAMES[i])));
-  return mk("div", { class: "stress" }, bar, legend);
+}
+
+/** One-line traffic summary for a card: quiet share and busy share. */
+function trafficLine(route) {
+  const total = route.distM || 1;
+  const s = route.stressM || [0, 0, 0, 0];
+  return pctOf(s[0], total) + "% quiet roads, " + pctOf(s[2] + s[3], total) + "% busy";
 }
 
 /** Pointer-driven reordering of the points list. The arrow buttons do the same job. */
@@ -103,31 +121,19 @@ function attachDrag(list, onMove) {
   list.addEventListener("pointercancel", () => { if (row) row.classList.remove("dragging"); row = null; });
 }
 
-/** Number the visible steps 1, 2, 3... so hidden ones leave no gap. */
-function numberSteps() {
-  let n = 0;
-  for (const el of document.querySelectorAll("#form .num")) {
-    const sec = el.closest("section");
-    if (sec && sec.hidden) continue;
-    n += 1;
-    el.textContent = String(n);
-  }
-}
-
-/** Saved rides, as a list with Open and Remove. Used in the form and in Settings. */
-function rideList(ul, empty, rides, units, h) {
+/** Saved rides, as a plain list with Open and Remove. Used in the form and in Settings. */
+function rideList(ul, rides, units, h) {
   ul.replaceChildren();
   for (const r of rides) {
     const route = r.route || {};
     ul.append(mk("li", null,
       mk("div", null,
         mk("span", { class: "pl-name", text: r.name }),
-        mk("div", { class: "sub", text: distNum(route.distM || 0, units) + " " + (units === "metric" ? "km" : "mi") + ", " + elevNum(route.climbM || 0, units) + " " + (units === "metric" ? "m" : "ft") + " climbing" })),
+        mk("span", { class: "pl-sub", text: distNum(route.distM || 0, units) + " " + distUnit(units) + ", " + elevNum(route.climbM || 0, units) + " " + elevUnit(units) + " climbing" })),
       mk("div", { class: "pl-actions" },
-        mk("button", { type: "button", class: "btn", "aria-label": "Open saved ride " + r.name, onclick: () => h.onOpenSaved(r.id), text: "Open" }),
-        mk("button", { type: "button", class: "btn", "aria-label": "Remove saved ride " + r.name, onclick: () => h.onRemoveSaved(r.id), text: "Remove" }))));
+        mk("button", { type: "button", class: "text-btn", "aria-label": "Open saved ride " + r.name, onclick: () => h.onOpenSaved(r.id), text: "Open" }),
+        mk("button", { type: "button", class: "text-btn", "aria-label": "Remove saved ride " + r.name, onclick: () => h.onRemoveSaved(r.id), text: "Remove" }))));
   }
-  empty.hidden = rides.length > 0;
 }
 
 /** @param {Record<string, Function>} h handlers from app.js */
@@ -136,6 +142,8 @@ export function createPanel(h) {
   let toastTimer = 0;
   let lastCardIndex = -1;
   let detailKey = null;
+  let units = "imperial";
+  let shownStart = null;
 
   function toast(msg, ms = 3200) {
     const t = $("toast");
@@ -143,117 +151,6 @@ export function createPanel(h) {
     t.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.hidden = true; }, ms);
-  }
-
-  function renderDetail(state, route) {
-    const units = state.settings.units;
-    const box = $("detail");
-    box.replaceChildren();
-    if (chart) { chart.destroy(); chart = null; }
-
-    const parts = [
-      mk("div", { class: "detail-top" },
-        mk("p", { class: "kicker", text: SHAPE_LABEL[route.shape] || "Ride" }),
-        mk("button", { type: "button", class: "btn", onclick: () => h.onDetailBack(), text: state.detailFrom === "saved" ? "Back to form" : "Back to rides" })),
-      mk("h2", { id: "detail-name", text: route.name }),
-      mk("div", { class: "card-nums" },
-        mk("div", null, mk("p", { class: "printed", text: "Distance" }),
-          mk("p", { class: "numbers" }, distNum(route.distM, units), mk("small", { text: units === "metric" ? "km" : "mi" }))),
-        mk("div", null, mk("p", { class: "printed", text: "Climbing" }),
-          mk("p", { class: "numbers" }, elevNum(route.climbM, units), mk("small", { text: units === "metric" ? "m" : "ft" })))),
-      mk("p", { class: "card-time", style: "padding:6px 0 4px" }, "Time " + fmtTimeRange(route.timeS),
-        mk("span", { text: "Estimate, range plus or minus 8%." })),
-    ];
-
-    if (route.shape === "outback" && route.out && route.back) {
-      parts.push(mk("ul", { class: "ruled-list" },
-        mk("li", null, mk("span", { text: "Out: climbing" }),
-          mk("span", { text: fmtElev(route.out.climbM, units) + " in " + fmtDuration(route.out.timeS) })),
-        mk("li", null, mk("span", { text: "Back: climbing" }),
-          mk("span", { text: fmtElev(route.back.climbM, units) + " in " + fmtDuration(route.back.timeS) }))));
-    }
-
-    const readout = mk("p", { class: "chart-readout", "aria-live": "polite", text: "Move along the profile" });
-    const chartBox = mk("div", { style: "min-height:170px" });
-    const key = mk("div", { class: "chart-key", "aria-hidden": "true" },
-      GRADE_NAMES.map((t, i) => mk("span", null, mk("i", { style: "background:var(--g" + (i + 1) + ")" }), t)));
-    parts.push(mk("div", { class: "chart-wrap" }, chartBox, readout, key));
-    parts.push(mk("p", { class: "status", text: "Drag, or use the arrow keys on the profile. The dot on the map follows." }));
-    parts.push(stressBlock(route, units));
-    parts.push(mk("p", { class: "status", text: "Stress is estimated from road type, traffic lanes and speed limits." }));
-
-    if (route.climbs && route.climbs.length) {
-      parts.push(mk("div", { class: "ruled" }, mk("h3", { class: "printed", text: "Climbs" }),
-        mk("ul", { class: "ruled-list" }, route.climbs.map((c, i) => mk("li", null,
-          mk("span", { text: "Climb " + (i + 1) + ", from " + distAt(c.startM, units) + " to " + distAt(c.endM, units) + (units === "metric" ? " km" : " mi") }),
-          mk("span", { text: fmtElev(c.gainM, units) + (c.avgGrade != null ? ", average " + (c.avgGrade * 100).toFixed(1) + "%" : "") }))))));
-    }
-
-    const sm = route.surfaceM || {};
-    const sTotal = SURFACE_KEYS.reduce((a, k) => a + (sm[k] || 0), 0) || 1;
-    parts.push(mk("div", { class: "ruled" }, mk("h3", { class: "printed", text: "Surface" }),
-      mk("div", { class: "mix", role: "img", "aria-label": "Surface: " + SURFACE_KEYS.map((k) => SURFACE_LABEL[k] + " " + pctOf(sm[k] || 0, sTotal) + "%").join(", ") },
-        SURFACE_KEYS.map((k, i) => mk("span", { class: "mix-" + (i + 1), style: "width:" + ((sm[k] || 0) / sTotal) * 100 + "%" }))),
-      mk("div", { class: "mix-legend", "aria-hidden": "true" },
-        SURFACE_KEYS.map((k) => mk("div", { text: pctOf(sm[k] || 0, sTotal) + "%  " + SURFACE_LABEL[k] })))));
-
-    if (route.roads && route.roads.length) {
-      parts.push(mk("div", { class: "ruled" }, mk("h3", { class: "printed", text: "Roads, in ride order" }),
-        mk("ul", { class: "ruled-list" }, mainRoads(route.roads).map((r) => mk("li", null,
-          mk("span", { text: r.name || "Unnamed road" }), mk("span", { text: fmtDist(r.distM, units) }))))));
-    }
-
-    if (route.turns && route.turns.length) {
-      parts.push(mk("details", { class: "help" },
-        mk("summary", { text: "Turn cues (" + route.turns.length + ")" }),
-        mk("ol", null, route.turns.map((t) => mk("li", {
-          text: t.type + (t.road ? " onto " + t.road : "") + (t.distM != null ? ", after " + fmtDist(t.distM, units) : ""),
-        })))));
-    }
-
-    // A repeated road is normal on an out and back, so that note is only for loops and one-ways.
-    const notes = (route.notes || []).filter((n) => !(route.shape === "outback" && /repeat/i.test(n)));
-    if (route.assumedM > 0) notes.unshift("Speed limit not mapped on " + fmtDist(route.assumedM, units) + " of this ride. Stress there is assumed.");
-    if (route.shape !== "outback" && route.repeatedFrac > 0.02) notes.push("About " + Math.round(route.repeatedFrac * 100) + "% of this ride repeats a road.");
-    parts.push(mk("div", { class: "ruled" }, mk("h3", { class: "printed", text: "Notes" }),
-      mk("ul", { class: "notes" }, notes.map((n) => mk("li", { text: n }))),
-      mk("p", { class: "status", text: "Map data from OpenStreetMap, " + (state.dataDate || "date not known") + ". Conditions and closures are not checked." })));
-
-    const stravaHelp = mk("details", { class: "help" },
-      mk("summary", { text: "How to add it to Strava" }),
-      mk("ol", null,
-        mk("li", { text: "On the Strava website, choose Dashboard." }),
-        mk("li", { text: "Choose My Routes, then Create New Route." }),
-        mk("li", { text: "Choose the upload button, pick the GPX file you just saved, then Save." })),
-      mk("p", { text: "The upload may need a Strava subscription. Strava does not say so on its help page." }),
-      mk("p", { text: "This is website only. The app cannot send the route to your account." }),
-      mk("p", null, mk("a", { href: LINKS.stravaRouteHelp, target: "_blank", rel: "noopener" }, "Strava help: create a route from a GPX file")));
-    const garminHelp = mk("details", { class: "help" },
-      mk("summary", { text: "How to add it to Garmin" }),
-      mk("ol", null,
-        mk("li", { text: "Open Garmin Connect on the web." }),
-        mk("li", { text: "Choose Training & Planning, then Courses." }),
-        mk("li", { text: "Choose Import, pick the TCX file you just saved, and save it as a course." }),
-        mk("li", { text: "Choose Send to Device and pick your unit." })),
-      mk("p", { text: "Garmin sometimes renames these menus." }),
-      mk("p", { text: "Garmin Connect may drop the turn cues when it imports the file. To keep them, connect the Garmin by USB and copy the TCX into its Garmin/NewFiles folder." }),
-      mk("p", null, mk("a", { href: LINKS.garminCourses, target: "_blank", rel: "noopener" }, "Garmin Connect courses")));
-
-    parts.push(mk("div", { class: "export" },
-      mk("button", { type: "button", class: "btn", onclick: () => sendFile(route, "gpx", stravaHelp), text: "Send to Strava" }),
-      mk("button", { type: "button", class: "btn", onclick: () => sendFile(route, "tcx", garminHelp), text: "Send to Garmin" }),
-      mk("button", { type: "button", class: "btn primary", onclick: () => h.onSave(route), text: "Save ride" })));
-    parts.push(stravaHelp, garminHelp);
-    box.append(...parts);
-
-    chart = elevationChart(chartBox, route, {
-      units,
-      onCursor: (i, text) => {
-        readout.textContent = text;
-        h.onCursor(i);
-      },
-    });
-    chart.setIndex(0);
   }
 
   function sendFile(route, kind, helpEl) {
@@ -268,6 +165,117 @@ export function createPanel(h) {
       .catch(() => toast("Could not save the file."));
   }
 
+  function renderDetail(state, route) {
+    const u = state.settings.units;
+    const box = $("detail");
+    box.replaceChildren();
+    if (chart) { chart.destroy(); chart = null; }
+
+    const back = mk("button", { type: "button", class: "icon-btn", "aria-label": "Back to rides", onclick: () => h.onDetailBack() }, chevron());
+    const readout = mk("p", { class: "readout", "aria-live": "polite", text: "Move along the profile" });
+    const chartBox = mk("div", { style: "min-height:170px" });
+
+    const stravaHelp = mk("details", { class: "more" },
+      mk("summary", { text: "Add to Strava" }),
+      mk("div", { class: "help-body" },
+        mk("ol", null,
+          mk("li", { text: "On the Strava website, choose Dashboard." }),
+          mk("li", { text: "Choose My Routes, then Create New Route." }),
+          mk("li", { text: "Choose the upload button, pick the GPX file you just saved, then Save." })),
+        mk("p", { text: "The upload may need a Strava subscription. Strava does not say so on its help page." }),
+        mk("p", { text: "This is website only. The app cannot send the route to your account." }),
+        mk("p", null, mk("a", { href: LINKS.stravaRouteHelp, target: "_blank", rel: "noopener" }, "Strava help: create a route from a GPX file"))));
+    const garminHelp = mk("details", { class: "more" },
+      mk("summary", { text: "Add to Garmin" }),
+      mk("div", { class: "help-body" },
+        mk("ol", null,
+          mk("li", { text: "Open Garmin Connect on the web." }),
+          mk("li", { text: "Choose Training & Planning, then Courses." }),
+          mk("li", { text: "Choose Import, pick the TCX file you just saved, and save it as a course." }),
+          mk("li", { text: "Choose Send to Device and pick your unit." })),
+        mk("p", { text: "Garmin sometimes renames these menus." }),
+        mk("p", { text: "Garmin Connect may drop the turn cues when it imports the file. To keep them, connect the Garmin by USB and copy the TCX into its Garmin/NewFiles folder." }),
+        mk("p", null, mk("a", { href: LINKS.garminCourses, target: "_blank", rel: "noopener" }, "Garmin Connect courses"))));
+
+    const sm = route.surfaceM || {};
+    const sTotal = SURFACE_KEYS.reduce((a, k) => a + (sm[k] || 0), 0) || 1;
+    const stress = route.stressM || [0, 0, 0, 0];
+    const sPct = stress.map((m) => pctOf(m, route.distM || 1));
+
+    const notes = (route.notes || []).filter((n) => !(route.shape === "outback" && /repeat/i.test(n)));
+    if (route.shape !== "outback" && route.repeatedFrac > 0.02) notes.push("About " + Math.round(route.repeatedFrac * 100) + "% of this ride repeats a road.");
+    const fine = [
+      "Time is an estimate, within 8%.",
+      route.assumedM > 0 ? "Speed limit not mapped on " + fmtDist(route.assumedM, u) + " of this ride." : null,
+      "Map data " + (state.dataDate || "date not known") + ". Closures and construction are not checked.",
+    ].concat(notes);
+
+    const parts = [
+      mk("div", { class: "detail-top" }, back),
+      mk("h2", { id: "detail-name", text: route.name }),
+      mk("div", { class: "figures" },
+        mk("div", { class: "fig" }, mk("span", { class: "v", text: distNum(route.distM, u) + " " + distUnit(u) }), mk("span", { class: "l", text: "Distance" })),
+        mk("div", { class: "fig" }, mk("span", { class: "v", text: elevNum(route.climbM, u) + " " + elevUnit(u) }), mk("span", { class: "l", text: "Climbing" })),
+        mk("div", { class: "fig" }, mk("span", { class: "v small", text: timeRange(route.timeS) }), mk("span", { class: "l", text: "Time, estimated" }))),
+      mk("div", { class: "actions" },
+        mk("button", { type: "button", class: "btn", onclick: () => sendFile(route, "gpx", stravaHelp), text: "Send to Strava" }),
+        mk("button", { type: "button", class: "btn", onclick: () => sendFile(route, "tcx", garminHelp), text: "Send to Garmin" }),
+        mk("button", { type: "button", class: "btn primary", onclick: () => h.onSave(route), text: "Save ride" })),
+      route.shape === "outback" && route.out && route.back
+        ? mk("p", { class: "hint", style: "margin-top:12px", text: "Out: " + fmtElev(route.out.climbM, u) + " climbing in " + fmtDuration(route.out.timeS) + ". Back: " + fmtElev(route.back.climbM, u) + " in " + fmtDuration(route.back.timeS) + "." })
+        : null,
+      mk("div", { class: "chart-wrap" }, chartBox),
+      readout,
+      mk("div", { class: "grade-key", "aria-hidden": "true" },
+        GRADE_NAMES.map((t, i) => mk("span", null, mk("i", { style: "background:var(--g" + (i + 1) + ")" }), t))),
+      mk("div", { class: "section" },
+        mk("h3", { text: "Traffic" }),
+        trafficBar(route, true),
+        mk("ul", { class: "legend", "aria-hidden": "true" },
+          STRESS_NAMES.map((name, i) => mk("li", null, mk("i", { class: "stress-" + (i + 1) }), mk("span", { text: name }), mk("b", { text: sPct[i] + "%" }))))),
+    ];
+
+    if (route.climbs && route.climbs.length) {
+      parts.push(mk("div", { class: "section" }, mk("h3", { text: "Climbs" }),
+        mk("ul", { class: "kv" }, route.climbs.map((c, i) => mk("li", null,
+          mk("span", { text: "Climb " + (i + 1) + ", mile " + fmtDist(c.startM, u).replace(/ (mi|km)$/, "") + " to " + fmtDist(c.endM, u) }),
+          mk("span", { text: fmtElev(c.gainM, u) + (c.avgGrade != null ? ", " + (c.avgGrade * 100).toFixed(1) + "%" : "") }))))));
+    }
+
+    parts.push(mk("div", { class: "section" }, mk("h3", { text: "Surface" }),
+      mk("div", { class: "mix", role: "img", "aria-label": "Surface: " + SURFACE_KEYS.map((k) => SURFACE_LABEL[k] + " " + pctOf(sm[k] || 0, sTotal) + "%").join(", ") },
+        SURFACE_KEYS.map((k, i) => mk("span", { class: "mix-" + (i + 1), style: "width:" + ((sm[k] || 0) / sTotal) * 100 + "%" }))),
+      mk("ul", { class: "legend legend-mix", "aria-hidden": "true" },
+        SURFACE_KEYS.map((k, i) => mk("li", null, mk("i", { class: "mix-" + (i + 1) }), mk("span", { text: SURFACE_LABEL[k] }), mk("b", { text: pctOf(sm[k] || 0, sTotal) + "%" }))))));
+
+    if (route.roads && route.roads.length) {
+      parts.push(mk("details", { class: "more" },
+        mk("summary", { text: "Roads, in ride order (" + route.roads.length + ")" }),
+        mk("ul", { class: "kv help-body" }, route.roads.map((r) => mk("li", null,
+          mk("span", { text: r.name || "Unnamed road" }), mk("span", { text: fmtDist(r.distM, u) }))))));
+    }
+    if (route.turns && route.turns.length) {
+      parts.push(mk("details", { class: "more" },
+        mk("summary", { text: "Turn cues (" + route.turns.length + ")" }),
+        mk("ol", { class: "help-body" }, route.turns.map((t) => mk("li", {
+          text: t.type + (t.road ? " onto " + t.road : "") + (t.distM != null ? ", after " + fmtDist(t.distM, u) : ""),
+        })))));
+    }
+
+    parts.push(stravaHelp, garminHelp);
+    parts.push(mk("div", { class: "fine" }, fine.filter(Boolean).map((line) => mk("p", { text: line }))));
+    box.append(...parts.filter(Boolean));
+
+    chart = elevationChart(chartBox, route, {
+      units: u,
+      onCursor: (i, text) => {
+        readout.textContent = text;
+        h.onCursor(i);
+      },
+    });
+    chart.setIndex(0);
+  }
+
   let cardsKey = "";
   function renderCards(state) {
     const key = JSON.stringify([state.routes.map((r) => r.id + ":" + r.distM), state.activeId, state.settings.units]);
@@ -277,27 +285,20 @@ export function createPanel(h) {
     const dots = $("dots");
     cards.replaceChildren();
     dots.replaceChildren();
-    const units = state.settings.units;
+    const u = state.settings.units;
     const total = state.routes.length;
     state.routes.forEach((r, i) => {
       const active = r.id === state.activeId;
-      cards.append(mk("article", { class: "card" + (active ? " active" : ""), "aria-label": "Ride " + (i + 1) + " of " + total + ": " + r.name },
-        mk("div", { class: "card-head" },
-          mk("p", { class: "kicker", text: "Ride " + (i + 1) + " of " + total }),
-          mk("p", { class: "kicker", text: SHAPE_LABEL[r.shape] || "" })),
-        mk("h3", { class: "card-name", text: r.name }),
-        mk("div", { class: "card-nums" },
-          mk("div", null, mk("p", { class: "printed", text: "Distance" }),
-            mk("p", { class: "numbers" }, distNum(r.distM, units), mk("small", { text: units === "metric" ? "km" : "mi" }))),
-          mk("div", null, mk("p", { class: "printed", text: "Climbing" }),
-            mk("p", { class: "numbers" }, elevNum(r.climbM, units), mk("small", { text: units === "metric" ? "m" : "ft" })))),
-        mk("p", { class: "card-time" }, fmtTimeRange(r.timeS), mk("span", { text: "Time, estimated" })),
-        r.shape === "outback" && r.out && r.back
-          ? mk("p", { class: "status", style: "padding:0 12px", text: "Climbing out " + fmtElev(r.out.climbM, units) + ", back " + fmtElev(r.back.climbM, units) })
-          : null,
-        stressBlock(r, units),
-        mk("button", { type: "button", class: "btn card-open", onclick: () => h.onOpen(r.id), text: "Open ride " + (i + 1) })));
-      dots.append(mk("span", { class: active ? "on" : "" }));
+      cards.append(mk("article", { class: "card" + (active ? " active" : "") },
+        mk("button", { type: "button", class: "card-open", "aria-label": "Open ride " + (i + 1) + ": " + r.name, onclick: () => h.onOpen(r.id) },
+          mk("span", { class: "card-name", text: r.name }),
+          mk("span", { class: "card-figs" },
+            mk("span", { class: "big", text: distNum(r.distM, u) + " " + distUnit(u) }),
+            mk("span", { text: elevNum(r.climbM, u) + " " + elevUnit(u) }),
+            mk("span", { text: timeRange(r.timeS) })),
+          trafficBar(r, false),
+          mk("span", { class: "card-line", text: trafficLine(r) }))));
+      dots.append(mk("span", { class: active ? "on" : "", "aria-hidden": "true" }));
     });
     const idx = Math.max(0, state.routes.findIndex((r) => r.id === state.activeId));
     if (total && cards.children[idx]) {
@@ -308,23 +309,24 @@ export function createPanel(h) {
 
   let pointsKey = "";
   function renderPoints(state) {
-    const key = JSON.stringify([state.vias]);
+    const key = JSON.stringify([state.vias, state.shape]);
     if (key === pointsKey) return;
     pointsKey = key;
     const list = $("points");
     list.replaceChildren();
     const n = state.vias.length;
+    $("points-empty").hidden = n > 0;
+    list.hidden = n === 0;
     state.vias.forEach((p, i) => {
       list.append(mk("li", { "data-index": i },
         mk("button", { type: "button", class: "grip", "aria-label": "Drag to move pass-through point " + (i + 1), text: "≡" }),
-        mk("div", { class: "point-label" }, "Pass-through " + (i + 1),
+        mk("div", { class: "point-label" }, mk("span", { text: "Stop " + (i + 1) }),
           mk("small", { text: where(p) })),
         mk("div", { class: "point-tools" },
-          mk("button", { type: "button", class: "btn", disabled: i === 0, "aria-label": "Move point " + (i + 1) + " up", text: "↑", onclick: () => h.onMove(i, i - 1) }),
-          mk("button", { type: "button", class: "btn", disabled: i === n - 1, "aria-label": "Move point " + (i + 1) + " down", text: "↓", onclick: () => h.onMove(i, i + 1) }),
-          mk("button", { type: "button", class: "btn", "aria-label": "Remove pass-through point " + (i + 1), text: "×", onclick: () => h.onRemove(i) }))));
+          mk("button", { type: "button", class: "icon-btn", disabled: i === 0, "aria-label": "Move point " + (i + 1) + " up", text: "↑", onclick: () => h.onMove(i, i - 1) }),
+          mk("button", { type: "button", class: "icon-btn", disabled: i === n - 1, "aria-label": "Move point " + (i + 1) + " down", text: "↓", onclick: () => h.onMove(i, i + 1) }),
+          mk("button", { type: "button", class: "icon-btn", "aria-label": "Remove pass-through point " + (i + 1), text: "×", onclick: () => h.onRemove(i) }))));
     });
-    if (!n) list.append(mk("li", { class: "status", style: "display:block;padding:8px 0", text: "None yet." }));
   }
 
   let placesKey = "";
@@ -334,14 +336,14 @@ export function createPanel(h) {
     placesKey = key;
     const ul = $("place-results");
     ul.replaceChildren();
-    if (state.placeMsg) ul.append(mk("li", { class: "status", text: state.placeMsg }));
+    if (state.placeMsg) ul.append(mk("li", { class: "hint", text: state.placeMsg }));
     for (const p of state.placeResults) {
       ul.append(mk("li", null,
         mk("div", null, mk("span", { class: "pl-name", text: p.n }), " ", mk("span", { class: "pl-kind", text: p.k })),
-        mk("div", { class: "pl-actions" },
-          mk("button", { type: "button", class: "btn", onclick: () => h.onPlacePick(p, "start"), text: "Start here" }),
-          mk("button", { type: "button", class: "btn", onclick: () => h.onPlacePick(p, "via"), text: "Go through" }),
-          state.shape === "loop" ? null : mk("button", { type: "button", class: "btn", onclick: () => h.onPlacePick(p, "end"), text: "End here" }))));
+        mk("div", { class: "row-actions" },
+          mk("button", { type: "button", class: "text-btn", onclick: () => h.onPlacePick(p, "start"), text: "Start here" }),
+          mk("button", { type: "button", class: "text-btn", onclick: () => h.onPlacePick(p, "via"), text: "Go through" }),
+          state.shape === "loop" ? null : mk("button", { type: "button", class: "text-btn", onclick: () => h.onPlacePick(p, "end"), text: "End here" }))));
     }
   }
 
@@ -358,17 +360,19 @@ export function createPanel(h) {
     list.replaceChildren();
     state.starts.forEach((s, i) => list.append(mk("li", null,
       mk("span", { text: s.name + " (" + s.lat.toFixed(4) + ", " + s.lon.toFixed(4) + ")" }),
-      mk("button", { type: "button", class: "btn", "aria-label": "Remove saved start " + s.name, onclick: () => h.onRemoveStart(i), text: "Remove" }))));
+      mk("button", { type: "button", class: "text-btn", "aria-label": "Remove saved start " + s.name, onclick: () => h.onRemoveStart(i), text: "Remove" }))));
     $("starts-empty").hidden = state.starts.length > 0;
   }
 
   let ridesKey = "";
   function renderRides(state) {
     const key = JSON.stringify([state.savedRides.map((r) => r.id + r.name), state.settings.units]);
+    $("saved-section").hidden = state.savedRides.length === 0;
+    $("settings-rides-empty").hidden = state.savedRides.length > 0;
     if (key === ridesKey) return;
     ridesKey = key;
-    rideList($("saved-rides"), $("saved-rides-empty"), state.savedRides, state.settings.units, h);
-    rideList($("settings-rides"), $("settings-rides-empty"), state.savedRides, state.settings.units, h);
+    rideList($("saved-rides"), state.savedRides, state.settings.units, h);
+    rideList($("settings-rides"), state.savedRides, state.settings.units, h);
   }
 
   function renderSettings(state) {
@@ -383,19 +387,13 @@ export function createPanel(h) {
     const off = state.offline;
     const sizeMb = Math.round((state.basemapBytes || 0) / 1e6);
     const sizeTxt = state.basemapBytes ? " (" + sizeMb + " MB)" : "";
-    $("offline-start").textContent = (off && off.saved ? "Re-save map for offline" : "Save map for offline") + sizeTxt;
-    $("offline-status").textContent = off && off.saved ? "Saved on this device " + (off.savedAt || "") + "." : "Not saved on this device.";
+    $("offline-start").textContent = (off && off.saved ? "Re-save map" : "Save map for offline") + sizeTxt;
+    $("offline-status").textContent = off && off.saved ? "Saved on this device " + (off.savedAt || "") + "." : "";
     $("offline-remove").hidden = !(off && off.saved);
   }
 
-  let shownView = "";
   function setView(state) {
     const v = state.view;
-    const viewKey = v === "detail" ? v + state.detailId : v;
-    if (viewKey !== shownView) {
-      shownView = viewKey;
-      requestAnimationFrame(() => { $("sheet").scrollTop = 0; });
-    }
     const hasRides = state.routes.length > 0;
     $("form").hidden = v !== "form";
     $("results").hidden = v !== "results";
@@ -413,24 +411,27 @@ export function createPanel(h) {
   const api = {
     /** Build the whole UI from state. Cheap enough to call after every change. */
     render(state) {
+      units = state.settings.units;
       checkRadio("shape", state.shape);
       checkRadio("bike", state.bike);
       checkRadio("traffic", state.traffic);
       checkRadio("hills", state.hills);
       checkRadio("kind", state.target.kind);
-      $("target-unit").textContent = state.target.kind === "time" ? "minutes" : state.settings.units === "metric" ? "km" : "miles";
+      $("target-unit").textContent = state.target.kind === "time" ? "min" : distUnit(units);
 
       $("step-dest-wrap").hidden = state.shape === "loop";
       $("dest-status").textContent = state.end
-        ? "End: " + where(state.end) + (state.shape === "outback" ? ". The ride turns back here." : ".")
-        : state.shape === "outback"
-          ? "Optional. Leave it empty and the ride picks a turnaround."
-          : "Not set. Tap the map or search, then choose End.";
+        ? where(state.end)
+        : state.shape === "outback" ? "Optional" : "Not set";
       $("clear-dest").disabled = !state.end;
-      $("start-status").textContent = state.start
-        ? "Start: " + where(state.start) + "."
-        : "No start yet. Tap the map, search a place or use your location.";
-      $("save-start").disabled = !state.start;
+      $("start-status").textContent = state.start ? "Start: " + where(state.start) + "." : "No start yet.";
+      // The start field shows the start's name. It is only rewritten when the start changes, so a search being typed survives other renders.
+      const startText = state.start ? where(state.start) : "";
+      if (startText !== shownStart) {
+        shownStart = startText;
+        if (document.activeElement !== $("place-q") || !startText) $("place-q").value = startText;
+      }
+      $("save-start").hidden = !state.start;
       if (!state.start) $("start-name-wrap").hidden = true;
       renderStarts(state);
       renderPoints(state);
@@ -457,7 +458,6 @@ export function createPanel(h) {
       }
       if (state.view === "settings") renderSettings(state);
       setView(state);
-      numberSteps();
     },
 
     readForm() {
@@ -472,14 +472,21 @@ export function createPanel(h) {
     showMapMenu(state, point, lonlat, mapRect, appRect) {
       const menu = $("map-menu");
       const choose = (role) => () => { api.hideMapMenu(); h.onMapRole(role, lonlat); };
-      menu.replaceChildren(
+      menu.replaceChildren(...[
         mk("button", { type: "button", class: "btn", text: "Start here", onclick: choose("start") }),
         mk("button", { type: "button", class: "btn", text: "Go through here", onclick: choose("via") }),
         state.shape === "loop" ? null : mk("button", { type: "button", class: "btn", text: "End here", onclick: choose("end") }),
-        mk("button", { type: "button", class: "btn", text: "Cancel", onclick: () => api.hideMapMenu() }));
-      menu.style.left = (mapRect.left - appRect.left + point.x) + "px";
-      menu.style.top = (mapRect.top - appRect.top + point.y) + "px";
+        mk("button", { type: "button", class: "btn", text: "Cancel", onclick: () => api.hideMapMenu() }),
+      ].filter(Boolean));
       menu.hidden = false;
+      // Above the tapped spot when there is room, below it otherwise, and always fully on screen.
+      const x = mapRect.left + point.x, y = mapRect.top + point.y;
+      const w = menu.offsetWidth, tall = menu.offsetHeight, gap = 14, edge = 8;
+      const above = y - gap - tall;
+      const left = Math.max(edge, Math.min(x - w / 2, window.innerWidth - w - edge));
+      const top = Math.max(edge, Math.min(above >= edge ? above : y + gap, window.innerHeight - tall - edge));
+      menu.style.left = (left - appRect.left) + "px";
+      menu.style.top = (top - appRect.top) + "px";
       menu.querySelector("button").focus({ preventScroll: true });
     },
     hideMapMenu() {
@@ -505,8 +512,25 @@ export function createPanel(h) {
       const form = $("form");
       // The search box and the name field have their own handlers. Their change events (on blur) must not rebuild the lists under the pointer.
       form.addEventListener("change", (ev) => {
-        if (ev.target.id !== "place-q" && ev.target.id !== "start-name") h.onFormChange(api.readForm());
+        if (ev.target.id === "place-q" || ev.target.id === "start-name") return;
+        if (ev.target.name === "kind") {
+          // Keep a sensible default when switching: 25 miles is 90 minutes, and back again.
+          const v = $("target-value");
+          if (ev.target.value === "time" && v.value === "25") v.value = "90";
+          if (ev.target.value === "distance" && v.value === "90") v.value = "25";
+        }
+        h.onFormChange(api.readForm());
       });
+      const step = (dir) => {
+        const vals = api.readForm();
+        const amount = vals.kind === "time" ? 15 : 5;
+        const cur = Number(String(vals.value).replace(",", ".").trim()) || 0;
+        const next = Math.max(amount, Math.round((cur + dir * amount) * 10) / 10);
+        $("target-value").value = String(next);
+        h.onFormChange(api.readForm());
+      };
+      $("len-less").addEventListener("click", () => step(-1));
+      $("len-more").addEventListener("click", () => step(1));
       $("target-value").addEventListener("input", () => h.onFormChange(api.readForm()));
       form.addEventListener("submit", (ev) => { ev.preventDefault(); h.onFind(api.readForm()); });
       $("cancel-find").addEventListener("click", () => h.onCancel());
@@ -561,7 +585,7 @@ export function createPanel(h) {
       document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") api.hideMapMenu(); });
     },
     askOffline(mb) {
-      $("offline-ask").textContent = "This downloads about " + mb + " MB once. Nothing downloads until you press Download now.";
+      $("offline-ask").textContent = "This downloads about " + mb + " MB once.";
       $("offline-confirm").hidden = false;
     },
     setOfflineStatus(text) {

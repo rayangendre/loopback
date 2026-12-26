@@ -15,7 +15,16 @@ test("tap the map to set a start, then find a loop", async ({ page }) => {
   const at = await page.evaluate((ll) => window.__loopback.project(ll), WALNUT_CREEK);
   const box = await page.locator("#map").boundingBox();
   await page.mouse.click(box.x + at.x, box.y + at.y);
-  await page.locator("#map-menu button", { hasText: "Start here" }).click();
+  const menu = page.locator("#map-menu");
+  await expect(menu).toBeVisible();
+  expect(await menu.innerText()).not.toContain("null");
+  const mb = await menu.boundingBox();
+  const vp = page.viewportSize();
+  expect(mb.y).toBeGreaterThanOrEqual(0);
+  expect(mb.x).toBeGreaterThanOrEqual(0);
+  expect(mb.y + mb.height).toBeLessThanOrEqual(vp.height);
+  expect(mb.x + mb.width).toBeLessThanOrEqual(vp.width);
+  await menu.locator("button", { hasText: "Start here" }).click();
   await expect.poll(async () => (await st(page)).start).not.toBeNull();
   const start = (await st(page)).start;
   expect(Math.abs(start.lon - WALNUT_CREEK[0])).toBeLessThan(0.01);

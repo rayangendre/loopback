@@ -7,4 +7,3 @@
 | Protomaps basemap styles | 5.7.2 | BSD-3-Clause | `vendor/basemaps/LICENSE.md` |
 | Protomaps map icons | v4 | MIT, derived from tangrams/icons | `vendor/sprites/LICENSE.md` |
 | Noto Sans map glyphs | | SIL OFL 1.1 | `vendor/fonts/OFL.txt` |
-| Overpass | variable | SIL OFL 1.1 | `vendor/overpass/LICENSE` |

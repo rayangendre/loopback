@@ -91,9 +91,19 @@ function remember(hash) {
 }
 
 async function unlock() {
-  document.getElementById('gate').hidden = true;
-  document.getElementById('app').hidden = false;
-  await import('./app.js');
+  // The app is laid out behind this screen (the map needs a real size) and shown only once its buttons work.
+  const gate = document.getElementById('gate');
+  const app = document.getElementById('app');
+  gate.classList.add('opening');
+  app.hidden = false;
+  try {
+    await import('./app.js');
+  } catch (err) {
+    app.hidden = true;
+    gate.classList.remove('opening');
+    throw err;
+  }
+  gate.hidden = true;
 }
 
 /** Wire up the access form and unlock if this device already holds a matching hash. */

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#163b2b">
+  <meta name="theme-color" content="#1f5eff">
   <meta name="description" content="Plan bike loops, out and backs and one-way rides from real roads.">
   <title>Loopback</title>
   <link rel="manifest" href="manifest.webmanifest">
@@ -18,14 +18,12 @@
 
   <!-- Access gate. src/gate.js drives this form and unlocks #app. -->
   <section id="gate" class="gate" aria-labelledby="gate-title">
-    <form id="gate-form" class="gate-card" novalidate>
-      <p class="kicker">Loopback</p>
-      <h1 id="gate-title">Access code</h1>
-      <p class="gate-note">This site is private. Enter the code you were given.</p>
-      <label for="code" class="printed">Access code</label>
-      <input id="code" name="code" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+    <form id="gate-form" class="gate-form" novalidate>
+      <h1 id="gate-title" class="gate-title">Loopback</h1>
+      <label for="code" class="sr-only">Access code</label>
+      <input id="code" name="code" type="password" placeholder="Access code" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
       <p id="gate-error" role="alert" class="error"></p>
-      <button type="submit" class="btn primary">Unlock</button>
+      <button type="submit" class="btn primary block">Unlock</button>
     </form>
   </section>
 
@@ -34,158 +32,168 @@
     <div id="map-menu" class="role-menu" hidden role="group" aria-label="Use this spot as"></div>
 
     <aside id="sheet" class="sheet" aria-label="Ride planner">
-      <header class="masthead">
-        <div>
-          <p class="kicker">Ride card</p>
-          <h1 class="brand">Loopback</h1>
-        </div>
-        <button id="open-settings" type="button" class="btn quiet">Settings</button>
+      <header class="sheet-head">
+        <h1 class="brand">Loopback</h1>
+        <button id="open-settings" type="button" class="icon-btn" aria-label="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+        </button>
       </header>
 
       <button id="summary" type="button" class="summary" hidden aria-controls="form">
         <span id="summary-text"></span>
-        <span class="summary-edit">Edit</span>
+        <span class="text-btn">Edit</span>
       </button>
 
       <form id="form" class="form" novalidate>
-        <section class="step" aria-labelledby="step-shape">
-          <h2 id="step-shape" class="printed"><span class="num">1</span> Shape</h2>
-          <div class="stamps" role="radiogroup" aria-labelledby="step-shape">
-            <label class="stamp"><input type="radio" name="shape" value="loop" checked> Loop</label>
-            <label class="stamp"><input type="radio" name="shape" value="outback"> Out and back</label>
-            <label class="stamp"><input type="radio" name="shape" value="oneway"> One way</label>
-          </div>
-        </section>
+        <div class="seg seg-wide" role="radiogroup" aria-label="Ride shape">
+            <label class="seg-opt"><input type="radio" name="shape" value="loop" checked><span>Loop</span></label>
+            <label class="seg-opt"><input type="radio" name="shape" value="outback"><span>Out and back</span></label>
+            <label class="seg-opt"><input type="radio" name="shape" value="oneway"><span>One way</span></label>
+        </div>
 
-        <section class="step" aria-labelledby="step-start">
-          <h2 id="step-start" class="printed"><span class="num">2</span> Start</h2>
-          <div class="row">
-            <button id="gps" type="button" class="btn">Use my location</button>
-            <button id="save-start" type="button" class="btn" disabled>Save start</button>
+        <section class="field" aria-label="Start">
+          <label for="place-q" class="field-label">Start</label>
+          <div class="field-box">
+            <input id="place-q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search or tap the map">
+            <button id="gps" type="button" class="icon-btn" aria-label="Use my location">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg>
+            </button>
           </div>
-          <p id="start-status" class="status">No start yet. Tap the map, search a place or use your location.</p>
+          <ul id="place-results" class="place-results" aria-label="Place results"></ul>
+          <p id="start-status" class="sr-only" aria-live="polite"></p>
           <div id="start-name-wrap" class="inline-name" hidden>
-            <label for="start-name" class="printed">Name this start</label>
-            <div class="row">
+            <label for="start-name" class="field-label">Name this start</label>
+            <div class="field-box">
               <input id="start-name" type="text" maxlength="80" autocomplete="off" enterkeyhint="done">
-              <button id="start-name-save" type="button" class="btn primary">Save start</button>
-              <button id="start-name-cancel" type="button" class="btn">Cancel</button>
+            </div>
+            <div class="row-actions">
+              <button id="start-name-cancel" type="button" class="text-btn">Cancel</button>
+              <button id="start-name-save" type="button" class="text-btn">Save start</button>
             </div>
           </div>
+          <div class="row-end">
+            <button id="save-start" type="button" class="text-btn" hidden>Save start</button>
+          </div>
           <div id="saved-wrap" hidden>
-            <label for="saved-starts" class="printed">Saved starts</label>
+            <label for="saved-starts" class="field-label">Saved starts</label>
             <select id="saved-starts"><option value="">Choose a saved start</option></select>
           </div>
-          <label for="place-q" class="printed">Search a place</label>
-          <input id="place-q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Town, summit, park">
-          <ul id="place-results" class="place-results" aria-label="Place results"></ul>
         </section>
 
-        <section class="step" id="step-dest-wrap" aria-labelledby="step-dest">
-          <h2 id="step-dest" class="printed"><span class="num">3</span> Destination</h2>
-          <p id="dest-status" class="status">Not set. Tap the map or search and choose End.</p>
-          <div class="row">
-            <button id="clear-dest" type="button" class="btn" disabled>Clear destination</button>
+        <section id="step-dest-wrap" class="field" aria-label="Destination" hidden>
+          <span class="field-label">Destination</span>
+          <div class="field-box">
+            <p id="dest-status" class="field-value">Not set</p>
+            <button id="clear-dest" type="button" class="icon-btn" aria-label="Clear destination" disabled>×</button>
           </div>
         </section>
 
-        <section class="step" aria-labelledby="step-points">
-          <h2 id="step-points" class="printed"><span class="num">4</span> Pass-through points</h2>
-          <p class="status">Optional, up to 5. Drag the grip, or use the arrows.</p>
+        <section class="length" aria-label="Length or time">
+          <div class="length-row">
+            <div class="seg" role="radiogroup" aria-label="Measure by">
+              <label class="seg-opt"><input type="radio" name="kind" value="distance" checked><span>Distance</span></label>
+              <label class="seg-opt"><input type="radio" name="kind" value="time"><span>Time</span></label>
+            </div>
+            <div class="stepper">
+              <button id="len-less" type="button" class="icon-btn" aria-label="Shorter ride">−</button>
+              <label for="target-value" class="sr-only">Length</label>
+              <input id="target-value" type="text" inputmode="decimal" value="25">
+              <span id="target-unit" class="unit">mi</span>
+              <button id="len-more" type="button" class="icon-btn" aria-label="Longer ride">+</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="setting-rows" aria-label="Bike and roads">
+          <div class="setting-row">
+            <span id="lbl-bike" class="setting-label">Bike</span>
+            <div class="seg seg-compact" role="radiogroup" aria-labelledby="lbl-bike">
+              <label class="seg-opt"><input type="radio" name="bike" value="road" checked><span>Road</span></label>
+              <label class="seg-opt"><input type="radio" name="bike" value="gravel"><span>Gravel</span></label>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span id="lbl-traffic" class="setting-label">Traffic</span>
+            <div class="seg seg-compact" role="radiogroup" aria-labelledby="lbl-traffic">
+              <label class="seg-opt"><input type="radio" name="traffic" value="quiet" checked><span>Quiet</span></label>
+              <label class="seg-opt"><input type="radio" name="traffic" value="balanced"><span>Balanced</span></label>
+              <label class="seg-opt"><input type="radio" name="traffic" value="direct"><span>Direct</span></label>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span id="lbl-hills" class="setting-label">Hills</span>
+            <div class="seg seg-compact" role="radiogroup" aria-labelledby="lbl-hills">
+              <label class="seg-opt"><input type="radio" name="hills" value="flatter"><span>Flatter</span></label>
+              <label class="seg-opt"><input type="radio" name="hills" value="any" checked><span>Any</span></label>
+              <label class="seg-opt"><input type="radio" name="hills" value="hillier"><span>Hillier</span></label>
+            </div>
+          </div>
+        </section>
+
+        <section class="stops" aria-labelledby="lbl-stops">
+          <div class="group-head">
+            <span id="lbl-stops" class="setting-label">Stops</span>
+            <button id="undo" type="button" class="text-btn" disabled>Undo</button>
+          </div>
+          <p id="points-empty" class="hint">Tap the map to add a stop</p>
           <ol id="points" class="points" aria-label="Pass-through points in ride order"></ol>
-          <div class="row">
-            <button id="undo" type="button" class="btn" disabled>Undo</button>
-          </div>
         </section>
 
-        <section class="step" aria-labelledby="step-target">
-          <h2 id="step-target" class="printed"><span class="num">5</span> Length or time</h2>
-          <div class="stamps" role="radiogroup" aria-label="Measure by">
-            <label class="stamp"><input type="radio" name="kind" value="distance" checked> Distance</label>
-            <label class="stamp"><input type="radio" name="kind" value="time"> Time</label>
-          </div>
-          <label for="target-value" class="printed">Target <span id="target-unit">miles</span></label>
-          <input id="target-value" type="text" inputmode="decimal" value="25" aria-describedby="target-hint">
-          <p id="target-hint" class="status">A ride lands within 8% of this.</p>
-        </section>
-
-        <section class="step" aria-labelledby="step-bike">
-          <h2 id="step-bike" class="printed"><span class="num">6</span> Bike and roads</h2>
-          <p class="printed">Bike</p>
-          <div class="stamps" role="radiogroup" aria-label="Bike">
-            <label class="stamp"><input type="radio" name="bike" value="road" checked> Road</label>
-            <label class="stamp"><input type="radio" name="bike" value="gravel"> Gravel</label>
-          </div>
-          <p class="printed">Traffic</p>
-          <div class="stamps" role="radiogroup" aria-label="Traffic">
-            <label class="stamp"><input type="radio" name="traffic" value="quiet" checked> Quiet</label>
-            <label class="stamp"><input type="radio" name="traffic" value="balanced"> Balanced</label>
-            <label class="stamp"><input type="radio" name="traffic" value="direct"> Direct</label>
-          </div>
-          <p class="printed">Hills</p>
-          <div class="stamps" role="radiogroup" aria-label="Hills">
-            <label class="stamp"><input type="radio" name="hills" value="flatter"> Flatter</label>
-            <label class="stamp"><input type="radio" name="hills" value="any" checked> Any</label>
-            <label class="stamp"><input type="radio" name="hills" value="hillier"> Hillier</label>
-          </div>
-        </section>
-
-        <section class="step saved-section" aria-labelledby="saved-title">
-          <h2 id="saved-title" class="printed">Saved rides</h2>
+        <section id="saved-section" class="saved" aria-labelledby="saved-title" hidden>
+          <h2 id="saved-title" class="setting-label">Saved rides</h2>
           <ul id="saved-rides" class="list" aria-label="Saved rides"></ul>
-          <p id="saved-rides-empty" class="status">None yet. Use Save ride on a route. Saved rides open without a search, offline too.</p>
         </section>
 
         <div class="find-bar">
-          <button id="find" type="submit" class="btn primary big">Find rides</button>
-          <button id="cancel-find" type="button" class="btn" hidden>Stop searching</button>
-          <p id="find-status" class="status" role="status" aria-live="polite"></p>
-          <button id="back-results" type="button" class="btn" hidden>Back to rides</button>
+          <button id="find" type="submit" class="btn primary block">Find rides</button>
+          <button id="cancel-find" type="button" class="text-btn" hidden>Stop searching</button>
+          <p id="find-status" class="hint" role="status" aria-live="polite"></p>
+          <button id="back-results" type="button" class="text-btn" hidden>Back to rides</button>
         </div>
       </form>
 
       <section id="results" class="results" hidden aria-labelledby="results-title">
-        <h2 id="results-title" class="printed">Rides</h2>
+        <h2 id="results-title" class="sr-only">Rides</h2>
         <div id="cards" class="cards" tabindex="0" aria-label="Ride cards. Swipe sideways."></div>
         <div id="dots" class="dots" aria-hidden="true"></div>
-        <p id="results-note" class="status"></p>
+        <p id="results-note" class="hint results-note"></p>
       </section>
 
       <section id="detail" class="detail" hidden aria-labelledby="detail-name"></section>
 
       <section id="settings" class="settings" hidden aria-labelledby="settings-title">
         <div class="settings-head">
-          <h2 id="settings-title" class="printed">Settings</h2>
-          <button id="close-settings" type="button" class="btn">Close</button>
+          <h2 id="settings-title">Settings</h2>
+          <button id="close-settings" type="button" class="text-btn">Done</button>
         </div>
 
-        <section class="step" aria-labelledby="set-units">
-          <h3 id="set-units" class="printed">Units</h3>
-          <label for="units" class="printed">Distance and climbing</label>
+        <section class="section" aria-labelledby="set-units">
+          <h3 id="set-units">Units</h3>
+          <label for="units" class="field-label">Distance and climbing</label>
           <select id="units">
             <option value="imperial">Miles and feet</option>
             <option value="metric">Kilometres and metres</option>
           </select>
-          <label for="flat-speed" class="printed">Flat ride speed <span id="speed-unit">(mph)</span></label>
+          <label for="flat-speed" class="field-label">Flat ride speed <span id="speed-unit">(mph)</span></label>
           <input id="flat-speed" type="text" inputmode="decimal" value="17">
-          <p class="status">Used to estimate time on flat ground. Climbing slows you down, descents are capped.</p>
+          <p class="status">Used to estimate time on flat ground.</p>
         </section>
 
-        <section class="step" aria-labelledby="set-starts">
-          <h3 id="set-starts" class="printed">Saved starts</h3>
+        <section class="section" aria-labelledby="set-starts">
+          <h3 id="set-starts">Saved starts</h3>
           <ul id="starts-list" class="list" aria-label="Saved starts"></ul>
-          <p id="starts-empty" class="status">None saved yet. Use Save start in the form.</p>
+          <p id="starts-empty" class="hint">None yet.</p>
         </section>
 
-        <section class="step" aria-labelledby="set-rides">
-          <h3 id="set-rides" class="printed">Saved rides</h3>
+        <section class="section" aria-labelledby="set-rides">
+          <h3 id="set-rides">Saved rides</h3>
           <ul id="settings-rides" class="list" aria-label="Saved rides in settings"></ul>
-          <p id="settings-rides-empty" class="status">None yet. Use Save ride on a route.</p>
+          <p id="settings-rides-empty" class="hint">None yet.</p>
         </section>
 
-        <section class="step" aria-labelledby="set-backup">
-          <h3 id="set-backup" class="printed">Backup</h3>
-          <p class="status">Starts, rides and settings live only in this browser. Export them to keep a copy, or import one.</p>
+        <section class="section" aria-labelledby="set-backup">
+          <h3 id="set-backup">Backup</h3>
+          <p class="hint">Starts, rides and settings stay in this browser.</p>
           <div class="row">
             <button id="export" type="button" class="btn">Export backup</button>
             <label class="btn file-btn">Import backup<input id="import" type="file" accept="application/json,.json"></label>
@@ -193,10 +201,12 @@
           <p id="backup-status" class="status" role="status"></p>
         </section>
 
-        <section class="step" aria-labelledby="set-offline">
-          <h3 id="set-offline" class="printed">Offline</h3>
-          <p class="status">The app and its road data are saved for offline use when you open it. The map picture is large, so it is saved only when you ask.</p>
-          <button id="offline-start" type="button" class="btn">Save map for offline</button>
+        <section class="section" aria-labelledby="set-offline">
+          <h3 id="set-offline">Offline map</h3>
+          <p class="hint">The map is large, so it is saved only when you ask.</p>
+          <div class="row">
+            <button id="offline-start" type="button" class="btn">Save map for offline</button>
+          </div>
           <div id="offline-confirm" class="confirm" hidden>
             <p id="offline-ask" class="status"></p>
             <div class="row">
@@ -205,24 +215,23 @@
             </div>
           </div>
           <p id="offline-status" class="status" role="status"></p>
-          <button id="offline-remove" type="button" class="btn" hidden>Remove saved map</button>
+          <div class="row">
+            <button id="offline-remove" type="button" class="text-btn" hidden>Remove saved map</button>
+          </div>
         </section>
 
-        <section class="step" aria-labelledby="set-about">
-          <h3 id="set-about" class="printed">About</h3>
-          <p>Loopback plans bike rides on real roads. It runs in your browser. Routes never leave your device.</p>
-          <p class="status">Known limit: turn restrictions are not modeled. Conditions, closures and construction are not checked. Check the road before you ride.</p>
-          <p class="status" id="data-date">Map data date: loading</p>
+        <section class="section" aria-labelledby="set-about">
+          <h3 id="set-about">About</h3>
+          <p class="hint" id="data-date">Map data date: loading</p>
           <dl class="credits">
             <dt>App code</dt><dd>MIT license. See LICENSE.</dd>
-            <dt>Roads, places, paths</dt><dd>© OpenStreetMap contributors, Open Database Licence 1.0. Data derived from OpenStreetMap. See DATA-LICENSE.md.</dd>
-            <dt>Basemap</dt><dd>Protomaps basemap, a produced work of OpenStreetMap data (ODbL). Styles BSD-3-Clause.</dd>
+            <dt>Roads, places, paths</dt><dd>© OpenStreetMap contributors, Open Database Licence 1.0. See DATA-LICENSE.md.</dd>
+            <dt>Basemap</dt><dd>Protomaps, a produced work of OpenStreetMap data (ODbL). Styles BSD-3-Clause.</dd>
             <dt>Elevation</dt><dd>United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.</dd>
-            <dt>Map library</dt><dd>MapLibre GL JS, BSD-3-Clause.</dd>
-            <dt>Tiles</dt><dd>PMTiles, BSD-3-Clause.</dd>
-            <dt>Typefaces</dt><dd>Overpass for the interface; Noto Sans for map labels. SIL Open Font License 1.1.</dd>
+            <dt>Map library</dt><dd>MapLibre GL JS, BSD-3-Clause. Tiles: PMTiles, BSD-3-Clause.</dd>
+            <dt>Typefaces</dt><dd>Noto Sans for map labels. SIL Open Font License 1.1.</dd>
           </dl>
-          <p class="status">Full notices: THIRD-PARTY.md and the license files in vendor/.</p>
+          <p class="hint">Full notices: THIRD-PARTY.md and the license files in vendor/.</p>
           <p class="attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, <a href="https://protomaps.com" target="_blank" rel="noopener">Protomaps</a></p>
         </section>
       </section>

@@ -13,3 +13,5 @@ The access code must never be written in this repo. Change it with `node tools/s
 5. **The repo is public.** Never commit a home address, saved ride, GPS track or API key. Use public places in tests.
 6. **Credit is a feature.** Do not remove or hide map attribution to save space.
 7. Copy section 0 into `CLAUDE.md` in the first commit.
+
+Look (owner, 2026-12-26): plain and clean, white surfaces, system font, one blue accent. The plan's ride card style is dropped.

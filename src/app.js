@@ -429,18 +429,17 @@ function wirePanel() {
     },
     onGps: () => {
       if (!navigator.geolocation) { toast("This browser has no location access. Tap the map instead."); return; }
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const ll = [pos.coords.longitude, pos.coords.latitude];
-          map.centerOn(ll, 14, coverPad());
-          setPoint({ role: "start" }, ll, { label: "My location" });
-        },
-        () => toast("Location is off or blocked. Tap the map instead."),
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
-    },
-    onAskStartName: () => {
-      if (!state.start) return;
-      panel.openStartName(state.start.label || "Start " + (state.starts.length + 1));
+      // Find rides waits for this, so tapping it before the phone has a fix still works.
+      pointJob = new Promise((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const ll = [pos.coords.longitude, pos.coords.latitude];
+            map.centerOn(ll, 14, coverPad());
+            placePoint({ role: "start" }, ll, { label: "My location" }).then(resolve, resolve);
+          },
+          () => { toast("Location is off or blocked. Tap the map instead."); resolve(); },
+          { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+      });
     },
     onSaveStart: (name) => {
       if (!state.start) return;

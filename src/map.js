@@ -4,60 +4,51 @@ import * as maplibregl from "../vendor/maplibre/maplibre-gl.mjs";
 import * as basemaps from "../vendor/basemaps/basemaps.mjs";
 import { REGION_BBOX } from "../config.js";
 
-const YELLOW = "#f6c81e";
-const CASING = "#0d2a1e";
-const OTHER_ROUTE = "#6f8d7b";
+let ACCENT = "#1f5eff";
+let CASING = "#ffffff";
+let OTHER_ROUTE = "#9aa1ab";
+/** Route colours for the current theme. The accent is the chosen route; the others are grey. */
+function applyPalette(dark) {
+  ACCENT = dark ? "#6b95ff" : "#1f5eff";
+  CASING = dark ? "#15171b" : "#ffffff";
+  OTHER_ROUTE = dark ? "#6b717c" : "#9aa1ab";
+}
 const ATTRIBUTION =
   '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> contributors, ' +
   '<a href="https://protomaps.com" target="_blank" rel="noopener">Protomaps</a>';
 
-// Paper-palette tint for the Protomaps flavor. Keys not listed keep the named flavor's colours.
+// Neutral tints for the Protomaps flavor: light grey land, soft green parks, pale blue water, white roads.
+// Keys not listed keep the named flavor's colours.
 const LIGHT_TINT = {
-  background: "#f4eddc", earth: "#efe7d2", water: "#b8cfc8",
-  park_a: "#dfe2c0", park_b: "#dfe2c0", wood_a: "#d4dcb8", wood_b: "#d4dcb8",
-  scrub_a: "#e3e3c4", scrub_b: "#e3e3c4", hospital: "#ece2d0", industrial: "#e6dcc8",
-  school: "#ece4d2", pedestrian: "#ece6d6", beach: "#f3e9cf", zoo: "#dfe2c0",
-  military: "#e6dccb", glacier: "#fbf8f0", sand: "#efe3c6", aerodrome: "#e6e0cf",
-  runway: "#e6dfcc", buildings: "#e4dac4", pier: "#e3d9c3",
-  tunnel_other: "#e6dcc6", tunnel_minor: "#e6dcc6", tunnel_link: "#e6dcc6", tunnel_major: "#e6dcc6", tunnel_highway: "#e6dcc6",
-  tunnel_other_casing: "#d2c6aa", tunnel_minor_casing: "#d2c6aa", tunnel_link_casing: "#d2c6aa", tunnel_major_casing: "#d2c6aa", tunnel_highway_casing: "#d2c6aa",
-  other: "#fbf7ee", minor_service: "#fbf7ee", minor_a: "#fbf7ee", minor_b: "#fbf7ee", link: "#fbf7ee",
-  major: "#fffdf7", highway: "#fffdf7",
-  major_casing_early: "#cfc3a6", highway_casing_early: "#cfc3a6", major_casing_late: "#cfc3a6", highway_casing_late: "#cfc3a6",
-  minor_casing: "#d8cdb2", minor_service_casing: "#d8cdb2", link_casing: "#d8cdb2",
-  railway: "#b9b09a", boundaries: "#9c9283",
-  bridges_other: "#fbf7ee", bridges_minor: "#fbf7ee", bridges_link: "#fbf7ee", bridges_major: "#fffdf7", bridges_highway: "#fffdf7",
-  roads_label_minor: "#5f6d62", roads_label_minor_halo: "#f4eddc",
-  roads_label_major: "#163b2b", roads_label_major_halo: "#f4eddc",
-  ocean_label: "#4f7068", subplace_label: "#41594d", subplace_label_halo: "#f4eddc",
-  city_label: "#163b2b", city_label_halo: "#f4eddc", state_label: "#5f7366", state_label_halo: "#f4eddc",
-  country_label: "#5f7366", address_label: "#5f6d62", address_label_halo: "#f4eddc",
-  landcover: { grassland: "rgba(220,226,190,1)", barren: "rgba(236,228,206,1)", urban_area: "rgba(232,224,206,1)",
-    farmland: "rgba(222,228,196,1)", glacier: "rgba(251,248,240,1)", scrub: "rgba(226,228,198,1)", forest: "rgba(206,218,184,1)" },
+  background: "#f1f2f4", earth: "#eceef1", water: "#cde1f0",
+  park_a: "#dcebd6", park_b: "#dcebd6", wood_a: "#d3e6cf", wood_b: "#d3e6cf",
+  scrub_a: "#e2ebdc", scrub_b: "#e2ebdc", zoo: "#dcebd6", beach: "#f3f0e8",
+  buildings: "#e3e5e9", industrial: "#e6e8ec", hospital: "#eceef1", school: "#eceef1", pedestrian: "#f5f6f7",
+  other: "#ffffff", minor_service: "#ffffff", minor_a: "#ffffff", minor_b: "#ffffff", link: "#ffffff",
+  major: "#ffffff", highway: "#ffffff",
+  bridges_other: "#ffffff", bridges_minor: "#ffffff", bridges_link: "#ffffff", bridges_major: "#ffffff", bridges_highway: "#ffffff",
+  roads_label_minor: "#636a75", roads_label_minor_halo: "#f1f2f4",
+  roads_label_major: "#40464f", roads_label_major_halo: "#f1f2f4",
+  city_label: "#16181d", city_label_halo: "#f1f2f4",
+  subplace_label: "#4a505a", subplace_label_halo: "#f1f2f4",
+  landcover: { grassland: "rgba(220,235,214,1)", barren: "rgba(236,237,239,1)", urban_area: "rgba(234,236,240,1)",
+    farmland: "rgba(222,236,216,1)", glacier: "rgba(255,255,255,1)", scrub: "rgba(226,235,220,1)", forest: "rgba(206,228,202,1)" },
 };
 
 const DARK_TINT = {
-  background: "#13201a", earth: "#172820", water: "#22363b",
-  park_a: "#1c2e25", park_b: "#1c2e25", wood_a: "#1d3027", wood_b: "#1d3027",
-  scrub_a: "#1f2e25", scrub_b: "#1f2e25", hospital: "#192a21", industrial: "#16251d",
-  school: "#192a21", pedestrian: "#172820", beach: "#1d2e25", zoo: "#1c2e25",
-  military: "#16251d", glacier: "#1d2d25", sand: "#1b2b22", aerodrome: "#16251d",
-  runway: "#22332a", buildings: "#1d2d25", pier: "#1d2d25",
-  tunnel_other: "#1c2a23", tunnel_minor: "#1c2a23", tunnel_link: "#1c2a23", tunnel_major: "#1c2a23", tunnel_highway: "#1c2a23",
-  tunnel_other_casing: "#0c1712", tunnel_minor_casing: "#0c1712", tunnel_link_casing: "#0c1712", tunnel_major_casing: "#0c1712", tunnel_highway_casing: "#0c1712",
-  other: "#22332a", minor_service: "#22332a", minor_a: "#2a3d33", minor_b: "#22332a", link: "#2a3d33",
-  major: "#2f4439", highway: "#37503f",
-  major_casing_early: "#0c1712", highway_casing_early: "#0c1712", major_casing_late: "#0c1712", highway_casing_late: "#0c1712",
-  minor_casing: "#0c1712", minor_service_casing: "#0c1712", link_casing: "#0c1712",
-  railway: "#3a4a40", boundaries: "#5b6e62",
-  bridges_other: "#22332a", bridges_minor: "#22332a", bridges_link: "#2a3d33", bridges_major: "#2f4439", bridges_highway: "#37503f",
-  roads_label_minor: "#97a89b", roads_label_minor_halo: "#13201a",
-  roads_label_major: "#c1ccbd", roads_label_major_halo: "#13201a",
-  ocean_label: "#7fa096", subplace_label: "#97a89b", subplace_label_halo: "#13201a",
-  city_label: "#eee6cd", city_label_halo: "#13201a", state_label: "#8fa196", state_label_halo: "#13201a",
-  country_label: "#8fa196", address_label: "#97a89b", address_label_halo: "#13201a",
-  landcover: { grassland: "rgba(30,44,36,1)", barren: "rgba(34,40,34,1)", urban_area: "rgba(28,36,30,1)",
-    farmland: "rgba(31,46,37,1)", glacier: "rgba(40,50,44,1)", scrub: "rgba(33,46,38,1)", forest: "rgba(27,42,34,1)" },
+  background: "#1b1d22", earth: "#1e2126", water: "#1f2f3d",
+  park_a: "#213126", park_b: "#213126", wood_a: "#243428", wood_b: "#243428",
+  scrub_a: "#22291f", scrub_b: "#22291f", zoo: "#213126", beach: "#2a2a26",
+  buildings: "#262a30", industrial: "#24272d", hospital: "#1e2126", school: "#1e2126", pedestrian: "#23262c",
+  other: "#2c3037", minor_service: "#2c3037", minor_a: "#2c3037", minor_b: "#2c3037", link: "#2c3037",
+  major: "#363a42", highway: "#3d424b",
+  bridges_other: "#2c3037", bridges_minor: "#2c3037", bridges_link: "#2c3037", bridges_major: "#363a42", bridges_highway: "#3d424b",
+  roads_label_minor: "#9aa1ac", roads_label_minor_halo: "#1b1d22",
+  roads_label_major: "#c9ced6", roads_label_major_halo: "#1b1d22",
+  city_label: "#e2e5ea", city_label_halo: "#1b1d22",
+  subplace_label: "#9aa1ac", subplace_label_halo: "#1b1d22",
+  landcover: { grassland: "rgba(33,49,38,1)", barren: "rgba(36,38,44,1)", urban_area: "rgba(38,42,48,1)",
+    farmland: "rgba(33,48,37,1)", glacier: "rgba(40,44,50,1)", scrub: "rgba(34,41,31,1)", forest: "rgba(36,52,40,1)" },
 };
 
 /** @param {string} path @returns {string} absolute URL. Built with the base, never with new URL(template). */
@@ -132,6 +123,7 @@ export function createMap(container, opts = {}) {
   ensureProtocol();
   const onTap = opts.onTap || (() => {});
   const onMarkerMoved = opts.onMarkerMoved || (() => {});
+  applyPalette(!!opts.dark);
   const state = { dark: !!opts.dark, routes: [], activeId: null, points: [], cursor: null, source: opts.blob ? "saved-basemap" : abs("data/basemap.pmtiles") };
   let localPm = null;
   if (opts.blob) {
@@ -167,13 +159,13 @@ export function createMap(container, opts = {}) {
       map.addSource("routes", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({ id: "routes-other", type: "line", source: "routes", filter: ["!", ["get", "active"]],
         layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": OTHER_ROUTE, "line-width": 3, "line-opacity": 0.85 } });
+        paint: { "line-color": OTHER_ROUTE, "line-width": 4, "line-opacity": 0.85 } });
       map.addLayer({ id: "routes-casing", type: "line", source: "routes", filter: ["get", "active"],
         layout: { "line-join": "round", "line-cap": "round" },
         paint: { "line-color": CASING, "line-width": 9 } });
       map.addLayer({ id: "routes-active", type: "line", source: "routes", filter: ["get", "active"],
         layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": YELLOW, "line-width": 5 } });
+        paint: { "line-color": ACCENT, "line-width": 5 } });
     }
     drawRoutes();
   });
@@ -294,6 +286,7 @@ export function createMap(container, opts = {}) {
     },
     /** Switch light and dark. The style is rebuilt; routes and pins are redrawn after it loads. */
     setDark(dark) {
+      applyPalette(dark);
       if (dark === state.dark) return;
       state.dark = dark;
       map.setStyle(buildStyle(state.dark, sourceUrl()), { diff: false });
