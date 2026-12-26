@@ -219,7 +219,13 @@ async function nearLabel(point) {
  * @param {[number, number]} lonlat
  * @param {{label?:string}} [opts] a name to show; when absent the nearest place is looked up
  */
-async function setPoint(ref, lonlat, opts = {}) {
+let pointJob = Promise.resolve();
+function setPoint(ref, lonlat, opts = {}) {
+  pointJob = placePoint(ref, lonlat, opts);
+  return pointJob;
+}
+
+async function placePoint(ref, lonlat, opts) {
   await whenReady();
   if (ref.role === "via" && (ref.index === undefined || ref.index < 0) && state.vias.length >= 5) {
     toast("Up to 5 pass-through points.");
@@ -324,8 +330,10 @@ function readFormInto(vals) {
   store.setSettings({ bike: state.bike, traffic: state.traffic, hills: state.hills });
 }
 
-function onFind(vals) {
+async function onFind(vals) {
   readFormInto(vals);
+  await whenReady();
+  await pointJob; // a start tapped a moment ago may still be snapping to its road
   const req = buildReq(false);
   if (typeof req === "string") {
     toast(req);
@@ -333,7 +341,6 @@ function onFind(vals) {
     refresh();
     return;
   }
-  if (state.loading) { toast("Road data is still loading."); return; }
   runFind(req, false);
 }
 
