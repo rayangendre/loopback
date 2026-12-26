@@ -27,7 +27,17 @@ const M_PER_MILE = 1609.344;
 const SURF = ['paved', 'good', 'rough', 'unknown'];
 const META = new WeakMap();
 
-const tick = () => new Promise((r) => setTimeout(r, 0));
+/**
+ * Let waiting messages (such as cancel) in. Not setTimeout: browsers stretch it to 50 ms or more for quiet
+ * pages and in low power mode, and a search does this for every candidate.
+ */
+const macrotask = (() => {
+  if (typeof setImmediate === 'function') return (fn) => setImmediate(fn); // Node
+  const ch = new MessageChannel(), queue = [];
+  ch.port1.onmessage = () => queue.shift()();
+  return (fn) => { queue.push(fn); ch.port2.postMessage(0); };
+})();
+const tick = () => new Promise(macrotask);
 
 function haversine(a, b) {
   const R = 6371008.8, k = Math.PI / 180;
