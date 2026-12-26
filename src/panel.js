@@ -1,5 +1,5 @@
 // Panel: the sheet's markup behaviour. Renders from the state app.js owns and reports user actions through handlers.
-import { elevationChart, fmtDist, fmtElev, fmtDuration } from "./chart.js";
+import { elevationChart, fmtDist, fmtElev, fmtDuration, MODES } from "./chart.js";
 import { toGPX, toTCX, shareOrDownload, fileBase } from "./export.js";
 import { LINKS } from "../config.js";
 
@@ -168,12 +168,13 @@ export function createPanel(h) {
   function renderDetail(state, route) {
     const u = state.settings.units;
     const box = $("detail");
+    const elevSlot = $("elev");
     box.replaceChildren();
+    if (elevSlot) elevSlot.hidden = true;
     if (chart) { chart.destroy(); chart = null; }
+    const desktop = window.matchMedia("(min-width: 900px)").matches;
 
     const back = mk("button", { type: "button", class: "icon-btn", "aria-label": "Back to rides", onclick: () => h.onDetailBack() }, chevron());
-    const readout = mk("p", { class: "readout", "aria-live": "polite", text: "Move along the profile" });
-    const chartBox = mk("div", { style: "min-height:170px" });
 
     const stravaHelp = mk("details", { class: "more" },
       mk("summary", { text: "Add to Strava" }),
@@ -197,83 +198,228 @@ export function createPanel(h) {
         mk("p", { text: "Garmin Connect may drop the turn cues when it imports the file. To keep them, connect the Garmin by USB and copy the TCX into its Garmin/NewFiles folder." }),
         mk("p", null, mk("a", { href: LINKS.garminCourses, target: "_blank", rel: "noopener" }, "Garmin Connect courses"))));
 
+    const st = route.stats || {};
     const sm = route.surfaceM || {};
     const sTotal = SURFACE_KEYS.reduce((a, k) => a + (sm[k] || 0), 0) || 1;
     const stress = route.stressM || [0, 0, 0, 0];
     const sPct = stress.map((m) => pctOf(m, route.distM || 1));
+    const letter = String.fromCharCode(65 + Math.max(0, state.routes.indexOf(route)));
+    const summary = route.name + ": " + distNum(route.distM, u) + " " + distUnit(u) + ", " + elevNum(route.climbM, u) + " " + elevUnit(u) + " climbing, about " + timeRange(route.timeS) + ".";
+    const fig = (v, l, small) => mk("div", { class: "fig" }, mk("span", { class: small ? "v small" : "v", text: v }), mk("span", { class: "l", text: l }));
 
-    const notes = (route.notes || []).filter((n) => !(route.shape === "outback" && /repeat/i.test(n)));
-    if (route.shape !== "outback" && route.repeatedFrac > 0.02) notes.push("About " + Math.round(route.repeatedFrac * 100) + "% of this ride repeats a road.");
-    const fine = [
-      "Time is an estimate, within 8%.",
-      route.assumedM > 0 ? "Speed limit not mapped on " + fmtDist(route.assumedM, u) + " of this ride." : null,
-      "Map data " + (state.dataDate || "date not known") + ". Closures and construction are not checked.",
-    ].concat(notes);
-
-    const parts = [
-      mk("div", { class: "detail-top" }, back),
-      mk("h2", { id: "detail-name", text: route.name }),
+    // 2. Ride header card, with a small elevation sparkline.
+    const coords = route.coords || [];
+    const cum = route.cum || [];
+    const n = Math.min(coords.length, cum.length);
+    const spark = document.createElementNS(SVG_NS, "svg");
+    spark.setAttribute("viewBox", "0 0 100 30");
+    spark.setAttribute("preserveAspectRatio", "none");
+    spark.setAttribute("class", "spark");
+    spark.setAttribute("aria-hidden", "true");
+    if (n >= 2) {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < n; i++) { const e = coords[i][2] || 0; if (e < lo) lo = e; if (e > hi) hi = e; }
+      const span = hi - lo || 1;
+      const total = cum[n - 1] || 1;
+      let d = "";
+      for (let i = 0; i < n; i++) {
+        const e = coords[i][2] || 0;
+        d += (i ? "L" : "M") + ((cum[i] / total) * 100).toFixed(2) + " " + (1 + (1 - (e - lo) / span) * 27).toFixed(2) + " ";
+      }
+      const p = document.createElementNS(SVG_NS, "path");
+      p.setAttribute("d", d.trim());
+      p.setAttribute("style", "stroke:var(--accent);fill:none;stroke-width:1.5;vector-effect:non-scaling-stroke");
+      spark.append(p);
+    }
+    const header = mk("div", { class: "ride-card" },
+      mk("div", { class: "ride-top" },
+        mk("span", { class: "badge", text: letter }),
+        mk("h2", { id: "detail-name", text: route.name })),
+      spark,
       mk("div", { class: "figures" },
-        mk("div", { class: "fig" }, mk("span", { class: "v", text: distNum(route.distM, u) + " " + distUnit(u) }), mk("span", { class: "l", text: "Distance" })),
-        mk("div", { class: "fig" }, mk("span", { class: "v", text: elevNum(route.climbM, u) + " " + elevUnit(u) }), mk("span", { class: "l", text: "Climbing" })),
-        mk("div", { class: "fig" }, mk("span", { class: "v small", text: timeRange(route.timeS) }), mk("span", { class: "l", text: "Time, estimated" }))),
-      mk("div", { class: "actions" },
-        mk("button", { type: "button", class: "btn", onclick: () => sendFile(route, "gpx", stravaHelp), text: "Send to Strava" }),
-        mk("button", { type: "button", class: "btn", onclick: () => sendFile(route, "tcx", garminHelp), text: "Send to Garmin" }),
-        mk("button", { type: "button", class: "btn primary", onclick: () => h.onSave(route), text: "Save ride" })),
+        fig(distNum(route.distM, u) + " " + distUnit(u), "Distance"),
+        fig(elevNum(route.climbM, u) + " " + elevUnit(u), "Climbing"),
+        fig(timeRange(route.timeS), "Time, estimated", true)));
+
+    // 3. Main send button, with a menu of Strava and Garmin, and their help under it.
+    const sendBtn = mk("button", { type: "button", class: "btn primary block", "aria-expanded": "false", text: "Send to Strava or Garmin" });
+    const sendMenu = mk("div", { class: "send-menu", hidden: true },
+      mk("button", { type: "button", class: "btn", text: "Strava (GPX file)", onclick: () => sendFile(route, "gpx", stravaHelp) }),
+      mk("button", { type: "button", class: "btn", text: "Garmin (TCX file)", onclick: () => sendFile(route, "tcx", garminHelp) }));
+    sendBtn.addEventListener("click", () => {
+      const opening = sendMenu.hidden;
+      sendMenu.hidden = !opening;
+      sendBtn.setAttribute("aria-expanded", String(opening));
+    });
+    const sendBlock = mk("div", { class: "send" }, sendBtn, sendMenu, stravaHelp, garminHelp);
+
+    // 4. Action row.
+    const actions = mk("div", { class: "actions" },
+      mk("button", { type: "button", class: "btn", "aria-label": "Save ride", text: "Save", onclick: () => h.onSave(route) }),
+      mk("button", { type: "button", class: "btn", text: "Share", onclick: () => {
+        if (navigator.share) { navigator.share({ title: route.name, text: summary }).catch(() => {}); return; }
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(summary).then(() => toast("Summary copied."), () => toast("Could not copy the summary."));
+        } else toast("Sharing is not available here.");
+      } }),
+      mk("button", { type: "button", class: "btn", text: "Flyover", disabled: typeof h.onFlyover !== "function", onclick: () => h.onFlyover(route.id) }),
+      mk("button", { type: "button", class: "btn", text: "Reverse", disabled: typeof h.onReverse !== "function", onclick: () => h.onReverse(route.id) }));
+
+    // 5. Tabs. Switching only shows and hides panels; the chart is not rebuilt.
+    const climbCount = (route.climbs || []).length;
+    const cueCount = (route.turns || []).length;
+    const tabDefs = [
+      ["overview", "Overview"],
+      ["climbs", "Climbs (" + climbCount + ")"],
+      ["cues", "Cues (" + cueCount + ")"],
+      ["stops", "Stops"],
+    ];
+    const tabBtns = tabDefs.map(([key, label], i) => mk("button", {
+      type: "button", role: "tab", id: "tab-" + key, "aria-selected": i === 0 ? "true" : "false", text: label,
+      onclick: () => selectTab(key),
+    }));
+    const panels = {};
+    function selectTab(key) {
+      tabDefs.forEach(([k], i) => {
+        tabBtns[i].setAttribute("aria-selected", String(k === key));
+        panels[k].hidden = k !== key;
+      });
+    }
+    const tablist = mk("div", { role: "tablist", class: "tabs", "aria-label": "Ride details" }, tabBtns);
+
+    // 6. Overview.
+    const figs = [];
+    if (st.avgMovingMph != null) figs.push(fig(Number(st.avgMovingMph).toFixed(1) + " mph", "Average moving speed"));
+    if (st.steepest150Pct != null) figs.push(fig(Number(st.steepest150Pct).toFixed(1) + "%", "Steepest 150 m"));
+    if (st.highPointM != null) figs.push(fig(fmtElev(st.highPointM, u), "High point"));
+    if (st.backBy != null) figs.push(fig(String(st.backBy), "Back by"));
+    if (st.sunset != null) figs.push(fig(String(st.sunset), "Sunset today"));
+    if (st.trafficLights != null) figs.push(fig(String(st.trafficLights), "Traffic lights"));
+
+    const rt = Array.isArray(st.roadTypes) ? st.roadTypes : null;
+    const roadBlock = rt && rt.length ? (() => {
+      const total = rt.reduce((a, r) => a + (r.distM || 0), 0) || 1;
+      const kls = (i) => "k" + (Math.min(i, 5) + 1);
+      return mk("div", { class: "section" }, mk("h3", { text: "Road types" }),
+        mk("div", { class: "roadbar", role: "img", "aria-label": "Road types: " + rt.map((r) => r.label + " " + fmtDist(r.distM || 0, u)).join(", ") },
+          rt.map((r, i) => mk("span", { class: kls(i), style: "width:" + ((r.distM || 0) / total) * 100 + "%" }))),
+        mk("ul", { class: "legend", "aria-hidden": "true" },
+          rt.map((r, i) => mk("li", null, mk("i", { class: kls(i) }), mk("span", { text: r.label }), mk("b", { text: fmtDist(r.distM || 0, u) })))));
+    })() : null;
+
+    const overview = [
+      figs.length ? mk("div", { class: "figgrid" }, figs) : null,
       route.shape === "outback" && route.out && route.back
-        ? mk("p", { class: "hint", style: "margin-top:12px", text: "Out: " + fmtElev(route.out.climbM, u) + " climbing in " + fmtDuration(route.out.timeS) + ". Back: " + fmtElev(route.back.climbM, u) + " in " + fmtDuration(route.back.timeS) + "." })
+        ? mk("p", { class: "hint", text: "Out: " + fmtElev(route.out.climbM, u) + " climbing in " + fmtDuration(route.out.timeS) + ". Back: " + fmtElev(route.back.climbM, u) + " in " + fmtDuration(route.back.timeS) + "." })
         : null,
-      mk("div", { class: "chart-wrap" }, chartBox),
-      readout,
-      mk("div", { class: "grade-key", "aria-hidden": "true" },
-        GRADE_NAMES.map((t, i) => mk("span", null, mk("i", { style: "background:var(--g" + (i + 1) + ")" }), t))),
+      roadBlock,
       mk("div", { class: "section" },
         mk("h3", { text: "Traffic" }),
         trafficBar(route, true),
         mk("ul", { class: "legend", "aria-hidden": "true" },
           STRESS_NAMES.map((name, i) => mk("li", null, mk("i", { class: "stress-" + (i + 1) }), mk("span", { text: name }), mk("b", { text: sPct[i] + "%" }))))),
+      mk("div", { class: "section" }, mk("h3", { text: "Surface" }),
+        mk("div", { class: "mix", role: "img", "aria-label": "Surface: " + SURFACE_KEYS.map((k) => SURFACE_LABEL[k] + " " + pctOf(sm[k] || 0, sTotal) + "%").join(", ") },
+          SURFACE_KEYS.map((k, i) => mk("span", { class: "mix-" + (i + 1), style: "width:" + ((sm[k] || 0) / sTotal) * 100 + "%" }))),
+        mk("ul", { class: "legend legend-mix", "aria-hidden": "true" },
+          SURFACE_KEYS.map((k, i) => mk("li", null, mk("i", { class: "mix-" + (i + 1) }), mk("span", { text: SURFACE_LABEL[k] }), mk("b", { text: pctOf(sm[k] || 0, sTotal) + "%" }))))),
+      route.roads && route.roads.length
+        ? mk("details", { class: "more" },
+          mk("summary", { text: "Roads, in ride order (" + route.roads.length + ")" }),
+          mk("ul", { class: "kv help-body" }, route.roads.map((r) => mk("li", null,
+            mk("span", { text: r.name || "Unnamed road" }), mk("span", { text: fmtDist(r.distM, u) })))))
+        : null,
+      mk("div", { class: "fine" }, (() => {
+        const notes = (route.notes || []).filter((x) => !(route.shape === "outback" && /repeat/i.test(x)));
+        if (route.shape !== "outback" && route.repeatedFrac > 0.02) notes.push("About " + Math.round(route.repeatedFrac * 100) + "% of this ride repeats a road.");
+        const fine = [
+          "Time is an estimate, within 8%.",
+          route.assumedM > 0 ? "Speed limit not mapped on " + fmtDist(route.assumedM, u) + " of this ride." : null,
+          "Map data " + (state.dataDate || "date not known") + ". Closures and construction are not checked.",
+        ].concat(notes);
+        return fine.filter(Boolean).map((line) => mk("p", { text: line }));
+      })()),
     ];
+    panels.overview = mk("div", { role: "tabpanel", id: "panel-overview", "aria-labelledby": "tab-overview" }, overview);
 
-    if (route.climbs && route.climbs.length) {
-      parts.push(mk("div", { class: "section" }, mk("h3", { text: "Climbs" }),
-        mk("ul", { class: "kv" }, route.climbs.map((c, i) => mk("li", null,
-          mk("span", { text: "Climb " + (i + 1) + ", mile " + fmtDist(c.startM, u).replace(/ (mi|km)$/, "") + " to " + fmtDist(c.endM, u) }),
-          mk("span", { text: fmtElev(c.gainM, u) + (c.avgGrade != null ? ", " + (c.avgGrade * 100).toFixed(1) + "%" : "") }))))));
-    }
+    // 7. Climbs.
+    const climbs = route.climbs || [];
+    panels.climbs = mk("div", { role: "tabpanel", id: "panel-climbs", "aria-labelledby": "tab-climbs", hidden: true },
+      climbs.length
+        ? mk("ul", { class: "kv" }, climbs.map((c, k) => mk("li", null,
+          mk("span", { text: c.name || "Climb " + (k + 1) }),
+          mk("span", { text: "From mile " + fmtDist(c.startM, u) + ", gain " + fmtElev(c.gainM, u) + (c.avgGrade != null ? ", " + (c.avgGrade * 100).toFixed(1) + "%" : "") }))))
+        : mk("p", { class: "hint", text: "No climbs on this ride." }));
 
-    parts.push(mk("div", { class: "section" }, mk("h3", { text: "Surface" }),
-      mk("div", { class: "mix", role: "img", "aria-label": "Surface: " + SURFACE_KEYS.map((k) => SURFACE_LABEL[k] + " " + pctOf(sm[k] || 0, sTotal) + "%").join(", ") },
-        SURFACE_KEYS.map((k, i) => mk("span", { class: "mix-" + (i + 1), style: "width:" + ((sm[k] || 0) / sTotal) * 100 + "%" }))),
-      mk("ul", { class: "legend legend-mix", "aria-hidden": "true" },
-        SURFACE_KEYS.map((k, i) => mk("li", null, mk("i", { class: "mix-" + (i + 1) }), mk("span", { text: SURFACE_LABEL[k] }), mk("b", { text: pctOf(sm[k] || 0, sTotal) + "%" }))))));
-
-    if (route.roads && route.roads.length) {
-      parts.push(mk("details", { class: "more" },
-        mk("summary", { text: "Roads, in ride order (" + route.roads.length + ")" }),
-        mk("ul", { class: "kv help-body" }, route.roads.map((r) => mk("li", null,
-          mk("span", { text: r.name || "Unnamed road" }), mk("span", { text: fmtDist(r.distM, u) }))))));
-    }
-    if (route.turns && route.turns.length) {
-      parts.push(mk("details", { class: "more" },
-        mk("summary", { text: "Turn cues (" + route.turns.length + ")" }),
-        mk("ol", { class: "help-body" }, route.turns.map((t) => mk("li", {
+    // 8. Cues.
+    const turns = route.turns || [];
+    panels.cues = mk("div", { role: "tabpanel", id: "panel-cues", "aria-labelledby": "tab-cues", hidden: true },
+      turns.length
+        ? mk("ol", { class: "help-body" }, turns.map((t) => mk("li", {
           text: t.type + (t.road ? " onto " + t.road : "") + (t.distM != null ? ", after " + fmtDist(t.distM, u) : ""),
-        })))));
+        })))
+        : mk("p", { class: "hint", text: "No turn cues on this ride." }));
+
+    // 9. Stops.
+    const stops = [];
+    if (state.start) stops.push(["Start", where(state.start)]);
+    (state.vias || []).forEach((p, i) => stops.push(["Stop " + (i + 1), where(p)]));
+    if (state.end && route.shape !== "loop") stops.push(["End", where(state.end)]);
+    panels.stops = mk("div", { role: "tabpanel", id: "panel-stops", "aria-labelledby": "tab-stops", hidden: true },
+      mk("ul", { class: "kv" }, stops.map(([k, v]) => mk("li", null, mk("span", { text: k }), mk("span", { text: v })))));
+
+    // 10. Elevation strip: in #elev on desktop, otherwise inline after the tabs.
+    const modeLabel = { plain: "Plain", grade: "Grade", road: "Road type", surface: "Surface" };
+    const modeBtns = MODES.map((m) => mk("button", {
+      type: "button", "aria-pressed": "false", "data-mode": m, text: modeLabel[m] || m,
+      onclick: () => { if (!chart) return; chart.setMode(m); syncModes(); },
+    }));
+    const syncModes = () => {
+      if (!chart) return;
+      const cur = chart.mode();
+      for (const b of modeBtns) {
+        const m = b.dataset.mode;
+        b.setAttribute("aria-pressed", String(m === cur));
+        b.disabled = !chart.available(m);
+      }
+    };
+    const readout = mk("p", { class: "readout", "aria-live": "polite", text: "Move along the profile" });
+    const chartBox = mk("div", { class: "elev-chart", style: "min-height:170px" });
+    const strip = mk("div", { class: "elev-head" },
+      mk("div", { class: "elev-modes", role: "group", "aria-label": "Colour the profile by" }, modeBtns),
+      readout,
+      chartBox,
+      mk("div", { class: "grade-key", "aria-hidden": "true" },
+        GRADE_NAMES.map((t, i) => mk("span", null, mk("i", { style: "background:var(--g" + (i + 1) + ")" }), t))));
+
+    const useSlot = desktop && elevSlot;
+    if (useSlot) {
+      elevSlot.hidden = false;
+      elevSlot.replaceChildren(strip);
     }
 
-    parts.push(stravaHelp, garminHelp);
-    parts.push(mk("div", { class: "fine" }, fine.filter(Boolean).map((line) => mk("p", { text: line }))));
-    box.append(...parts.filter(Boolean));
+    box.append(
+      mk("div", { class: "detail-top" }, back),
+      header,
+      sendBlock,
+      actions,
+      tablist,
+      panels.overview,
+      panels.climbs,
+      panels.cues,
+      panels.stops,
+      useSlot ? null : mk("div", { class: "elev-inline" }, strip));
 
     chart = elevationChart(chartBox, route, {
       units: u,
+      mode: "plain",
       onCursor: (i, text) => {
         readout.textContent = text;
         h.onCursor(i);
       },
     });
     chart.setIndex(0);
+    syncModes();
   }
 
   let cardsKey = "";

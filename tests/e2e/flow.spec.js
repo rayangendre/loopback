@@ -107,7 +107,7 @@ for (const shape of [
 
     await page.getByRole("button", { name: "Open ride 1" }).click();
     await expect(page.locator("#detail-name")).toBeVisible();
-    await expect(page.locator("#detail .chart")).toBeVisible();
+    await expect(page.locator(".chart")).toBeVisible();
     await page.screenshot({ path: SHOTS + "/" + info.project.name + "-" + shape.id + "-detail.png" });
 
     expect(problems, "console errors and HTTP errors").toEqual([]);

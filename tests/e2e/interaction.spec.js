@@ -101,7 +101,7 @@ test("save a ride, reload, and open it without a search", async ({ page }) => {
   await expect(page.locator("#saved-rides li").filter({ hasText: name })).toBeVisible();
   await page.locator("#saved-rides li").filter({ hasText: name }).getByRole("button", { name: /Open saved ride/ }).click();
   await expect(page.locator("#detail-name")).toHaveText(name);
-  await expect(page.locator("#detail .chart")).toBeVisible();
+  await expect(page.locator(".chart")).toBeVisible();
   expect((await st(page)).view).toBe("detail");
   expect(problems).toEqual([]);
 });
