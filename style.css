@@ -573,7 +573,9 @@ details .help-body li + li { margin-top: 4px; }
   display: flex; align-items: center; gap: 16px; max-width: calc(100% - 32px); padding: 8px 8px 8px 20px;
   border-radius: 16px; background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: var(--shadow);
 }
-.fly span { min-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-variant-numeric: tabular-nums; }
+.fly { width: 420px; }
+.fly .btn { flex: none; }
+.fly span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-variant-numeric: tabular-nums; }
 .after-dark { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--fill); font-size: 15px; }
 
 .ride-top { display: flex; align-items: flex-start; gap: 12px; }
