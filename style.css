@@ -1,14 +1,17 @@
-/* Loopback. Plain and clean: white surfaces, system font, one blue accent. */
+/* Loopback. Plain and clean: pale green-grey surfaces, system font, one red-orange accent. */
 :root {
   color-scheme: light;
-  --surface: #ffffff;
-  --fill: #f2f3f5;
-  --text: #16181d;
-  --secondary: #636a75;
-  --hairline: #e4e6ea;
-  --accent: #1f5eff;
+  --bg: #e6ebe8;
+  --surface: #f3f5f2;
+  --raised: #ffffff;
+  --fill: #e7ece8;
+  --text: #11252a;
+  --secondary: #40545a;
+  --hairline: #d3dad6;
+  --accent: #cc3d1b;
   --on-accent: #ffffff;
-  --shadow: 0 8px 24px rgba(16, 24, 40, 0.14);
+  --glass: rgba(250, 252, 250, 0.9);
+  --shadow: 0 1px 2px rgba(17, 37, 42, 0.08), 0 8px 24px rgba(17, 37, 42, 0.13);
   --traffic-1: #2f9e63;
   --traffic-2: #d9a21b;
   --traffic-3: #e0702b;
@@ -17,23 +20,26 @@
   --g2: #d9a21b;
   --g3: #e0702b;
   --g4: #c8413b;
-  --seg-1: #2c3038;
-  --seg-2: #6b717c;
-  --seg-3: #aeb4bd;
-  --seg-4: #e4e6ea;
+  --seg-1: #26363a;
+  --seg-2: #6b7d80;
+  --seg-3: #b4c0bb;
+  --seg-4: #e7ece8;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --surface: #15171b;
-    --fill: #23262c;
-    --text: #f3f4f6;
-    --secondary: #a0a7b3;
-    --hairline: #2c3037;
-    --accent: #6b95ff;
-    --on-accent: #15171b;
-    --shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    --bg: #0a1315;
+    --surface: #0f1b1e;
+    --raised: #16262a;
+    --fill: #1c2d31;
+    --text: #e6eeec;
+    --secondary: #a9bab8;
+    --hairline: #26393d;
+    --accent: #ff6a3c;
+    --on-accent: #1a0a05;
+    --glass: rgba(16, 28, 32, 0.88);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
     --traffic-1: #55c087;
     --traffic-2: #f0bd45;
     --traffic-3: #f08a4b;
@@ -42,10 +48,10 @@
     --g2: #f0bd45;
     --g3: #f08a4b;
     --g4: #ec6a63;
-    --seg-1: #d6dae0;
-    --seg-2: #9aa1ac;
-    --seg-3: #5d636d;
-    --seg-4: #33373e;
+    --seg-1: #d6e0dd;
+    --seg-2: #9aabaa;
+    --seg-3: #4a5f63;
+    --seg-4: #1c2d31;
   }
 }
 
@@ -337,10 +343,12 @@ details .help-body li + li { margin-top: 4px; }
 .maplibregl-ctrl-top-left { z-index: 1; }
 .maplibregl-ctrl-top-right { top: 12px; right: 12px; }
 .maplibregl-ctrl-group {
-  background: var(--surface); border: 0; border-radius: 10px; box-shadow: var(--shadow);
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px); border: 0; border-radius: 10px; box-shadow: var(--shadow);
   overflow: hidden;
 }
-.maplibregl-ctrl-group button { width: 44px; height: 44px; background-color: var(--surface); }
+.maplibregl-ctrl-group button { width: 44px; height: 44px; background-color: transparent; }
 .maplibregl-ctrl-group button + button { border-top: 1px solid var(--hairline); }
 .maplibregl-ctrl-group button:hover { background-color: var(--fill); }
 @media (prefers-color-scheme: dark) {
@@ -348,22 +356,21 @@ details .help-body li + li { margin-top: 4px; }
 }
 .maplibregl-ctrl-attrib, .maplibregl-ctrl-attrib a { font-family: var(--font) !important; }
 .maplibregl-ctrl-attrib {
-  font-size: 13px; line-height: 1.3; color: var(--secondary); background: var(--surface);
+  font-size: 13px; line-height: 1.3; color: var(--secondary); background: var(--glass); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   border-radius: 6px; padding: 2px 8px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 .maplibregl-ctrl-attrib a { color: var(--accent); text-decoration: none; }
-.maplibregl-ctrl-attrib-button { background-color: var(--surface); }
+.maplibregl-ctrl-attrib-button { background-color: transparent; }
 
 @media (prefers-color-scheme: dark) {
-  .maplibregl-ctrl-attrib { background: rgba(21, 23, 27, 0.85); }
+  .maplibregl-ctrl-attrib { background: var(--glass); }
 }
 
 /* Desktop: the sheet becomes a side panel */
 @media (min-width: 900px) {
-  .map { left: 400px; }
   .sheet {
-    top: 16px; bottom: 16px; left: 16px; right: auto; width: 368px; max-height: none;
+    top: 16px; bottom: 16px; left: 16px; right: auto; width: 380px; max-height: none;
     border-radius: 16px; padding: 12px 20px 0;
   }
   .sheet::before { display: none; }
@@ -371,7 +378,7 @@ details .help-body li + li { margin-top: 4px; }
   .gate-form { width: 320px; }
 }
 @media (min-width: 900px) {
-  .maplibregl-ctrl-top-left { left: 400px; }
+  .maplibregl-ctrl-top-left { left: 412px; }
 }
 
 /* Access code accepted, app still loading: only the name stays */

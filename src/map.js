@@ -4,12 +4,12 @@ import * as maplibregl from "../vendor/maplibre/maplibre-gl.mjs";
 import * as basemaps from "../vendor/basemaps/basemaps.mjs";
 import { REGION_BBOX } from "../config.js";
 
-let ACCENT = "#1f5eff";
+let ACCENT = "#cc3d1b";
 let CASING = "#ffffff";
 let OTHER_ROUTE = "#9aa1ab";
 /** Route colours for the current theme. The accent is the chosen route; the others are grey. */
 function applyPalette(dark) {
-  ACCENT = dark ? "#6b95ff" : "#1f5eff";
+  ACCENT = dark ? "#ff6a3c" : "#cc3d1b";
   CASING = dark ? "#15171b" : "#ffffff";
   OTHER_ROUTE = dark ? "#6b717c" : "#9aa1ab";
 }
