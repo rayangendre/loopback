@@ -1,0 +1,318 @@
+// Map: MapLibre GL JS over a Protomaps PMTiles basemap, tinted to the paper palette.
+// Route lines, numbered pins and the elevation cursor are drawn here. No routing logic.
+import * as maplibregl from "../vendor/maplibre/maplibre-gl.mjs";
+import * as basemaps from "../vendor/basemaps/basemaps.mjs";
+import { REGION_BBOX } from "../config.js";
+
+const YELLOW = "#f6c81e";
+const CASING = "#0d2a1e";
+const OTHER_ROUTE = "#6f8d7b";
+const ATTRIBUTION =
+  '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> contributors, ' +
+  '<a href="https://protomaps.com" target="_blank" rel="noopener">Protomaps</a>';
+
+// Paper-palette tint for the Protomaps flavor. Keys not listed keep the named flavor's colours.
+const LIGHT_TINT = {
+  background: "#f4eddc", earth: "#efe7d2", water: "#b8cfc8",
+  park_a: "#dfe2c0", park_b: "#dfe2c0", wood_a: "#d4dcb8", wood_b: "#d4dcb8",
+  scrub_a: "#e3e3c4", scrub_b: "#e3e3c4", hospital: "#ece2d0", industrial: "#e6dcc8",
+  school: "#ece4d2", pedestrian: "#ece6d6", beach: "#f3e9cf", zoo: "#dfe2c0",
+  military: "#e6dccb", glacier: "#fbf8f0", sand: "#efe3c6", aerodrome: "#e6e0cf",
+  runway: "#e6dfcc", buildings: "#e4dac4", pier: "#e3d9c3",
+  tunnel_other: "#e6dcc6", tunnel_minor: "#e6dcc6", tunnel_link: "#e6dcc6", tunnel_major: "#e6dcc6", tunnel_highway: "#e6dcc6",
+  tunnel_other_casing: "#d2c6aa", tunnel_minor_casing: "#d2c6aa", tunnel_link_casing: "#d2c6aa", tunnel_major_casing: "#d2c6aa", tunnel_highway_casing: "#d2c6aa",
+  other: "#fbf7ee", minor_service: "#fbf7ee", minor_a: "#fbf7ee", minor_b: "#fbf7ee", link: "#fbf7ee",
+  major: "#fffdf7", highway: "#fffdf7",
+  major_casing_early: "#cfc3a6", highway_casing_early: "#cfc3a6", major_casing_late: "#cfc3a6", highway_casing_late: "#cfc3a6",
+  minor_casing: "#d8cdb2", minor_service_casing: "#d8cdb2", link_casing: "#d8cdb2",
+  railway: "#b9b09a", boundaries: "#9c9283",
+  bridges_other: "#fbf7ee", bridges_minor: "#fbf7ee", bridges_link: "#fbf7ee", bridges_major: "#fffdf7", bridges_highway: "#fffdf7",
+  roads_label_minor: "#5f6d62", roads_label_minor_halo: "#f4eddc",
+  roads_label_major: "#163b2b", roads_label_major_halo: "#f4eddc",
+  ocean_label: "#4f7068", subplace_label: "#41594d", subplace_label_halo: "#f4eddc",
+  city_label: "#163b2b", city_label_halo: "#f4eddc", state_label: "#5f7366", state_label_halo: "#f4eddc",
+  country_label: "#5f7366", address_label: "#5f6d62", address_label_halo: "#f4eddc",
+  landcover: { grassland: "rgba(220,226,190,1)", barren: "rgba(236,228,206,1)", urban_area: "rgba(232,224,206,1)",
+    farmland: "rgba(222,228,196,1)", glacier: "rgba(251,248,240,1)", scrub: "rgba(226,228,198,1)", forest: "rgba(206,218,184,1)" },
+};
+
+const DARK_TINT = {
+  background: "#13201a", earth: "#172820", water: "#22363b",
+  park_a: "#1c2e25", park_b: "#1c2e25", wood_a: "#1d3027", wood_b: "#1d3027",
+  scrub_a: "#1f2e25", scrub_b: "#1f2e25", hospital: "#192a21", industrial: "#16251d",
+  school: "#192a21", pedestrian: "#172820", beach: "#1d2e25", zoo: "#1c2e25",
+  military: "#16251d", glacier: "#1d2d25", sand: "#1b2b22", aerodrome: "#16251d",
+  runway: "#22332a", buildings: "#1d2d25", pier: "#1d2d25",
+  tunnel_other: "#1c2a23", tunnel_minor: "#1c2a23", tunnel_link: "#1c2a23", tunnel_major: "#1c2a23", tunnel_highway: "#1c2a23",
+  tunnel_other_casing: "#0c1712", tunnel_minor_casing: "#0c1712", tunnel_link_casing: "#0c1712", tunnel_major_casing: "#0c1712", tunnel_highway_casing: "#0c1712",
+  other: "#22332a", minor_service: "#22332a", minor_a: "#2a3d33", minor_b: "#22332a", link: "#2a3d33",
+  major: "#2f4439", highway: "#37503f",
+  major_casing_early: "#0c1712", highway_casing_early: "#0c1712", major_casing_late: "#0c1712", highway_casing_late: "#0c1712",
+  minor_casing: "#0c1712", minor_service_casing: "#0c1712", link_casing: "#0c1712",
+  railway: "#3a4a40", boundaries: "#5b6e62",
+  bridges_other: "#22332a", bridges_minor: "#22332a", bridges_link: "#2a3d33", bridges_major: "#2f4439", bridges_highway: "#37503f",
+  roads_label_minor: "#97a89b", roads_label_minor_halo: "#13201a",
+  roads_label_major: "#c1ccbd", roads_label_major_halo: "#13201a",
+  ocean_label: "#7fa096", subplace_label: "#97a89b", subplace_label_halo: "#13201a",
+  city_label: "#eee6cd", city_label_halo: "#13201a", state_label: "#8fa196", state_label_halo: "#13201a",
+  country_label: "#8fa196", address_label: "#97a89b", address_label_halo: "#13201a",
+  landcover: { grassland: "rgba(30,44,36,1)", barren: "rgba(34,40,34,1)", urban_area: "rgba(28,36,30,1)",
+    farmland: "rgba(31,46,37,1)", glacier: "rgba(40,50,44,1)", scrub: "rgba(33,46,38,1)", forest: "rgba(27,42,34,1)" },
+};
+
+/** @param {string} path @returns {string} absolute URL. Built with the base, never with new URL(template). */
+/** Centre of the region box, so the first view is never tied to one area. */
+function regionCenter() {
+  const [w, s, e, n] = REGION_BBOX;
+  return [(w + e) / 2, (s + n) / 2];
+}
+
+function abs(path) {
+  return new URL(path, document.baseURI).href;
+}
+
+/** A Blob holding the whole basemap, read by byte range like a remote file. */
+class BlobSource {
+  /** @param {Blob} blob @param {string} key */
+  constructor(blob, key) {
+    this.blob = blob;
+    this.key = key;
+  }
+  getKey() {
+    return this.key;
+  }
+  async getBytes(offset, length) {
+    const data = await this.blob.slice(offset, offset + length).arrayBuffer();
+    return { data };
+  }
+}
+
+let protocolReady = false;
+let protocol = null;
+
+function ensureProtocol() {
+  if (protocolReady) return protocol;
+  const lib = /** @type {any} */ (window).pmtiles;
+  if (!lib) throw new Error("PMTiles script did not load");
+  protocol = new lib.Protocol();
+  maplibregl.addProtocol("pmtiles", protocol.tile);
+  protocolReady = true;
+  return protocol;
+}
+
+/**
+ * @param {boolean} dark
+ * @param {string} source  a pmtiles:// URL for the vector source
+ */
+function buildStyle(dark, source) {
+  const base = dark ? basemaps.namedFlavor("dark") : basemaps.namedFlavor("light");
+  const flavor = Object.assign({}, base, dark ? DARK_TINT : LIGHT_TINT);
+  return {
+    version: 8,
+    glyphs: abs("vendor/fonts/") + "{fontstack}/{range}.pbf",
+    sprite: abs("vendor/sprites/v4/" + (dark ? "dark" : "light")),
+    sources: {
+      protomaps: { type: "vector", url: source, attribution: ATTRIBUTION },
+    },
+    layers: basemaps.layers("protomaps", flavor, { lang: "en" }),
+  };
+}
+
+/** @param {{coords:number[][]}} route */
+function lineOf(route) {
+  return { type: "Feature", properties: { id: route.id, active: false }, geometry: { type: "LineString", coordinates: route.coords.map((c) => [c[0], c[1]]) } };
+}
+
+/**
+ * @param {HTMLElement} container
+ * @param {{dark?: boolean, blob?: Blob|null, onTap?: (lonlat:[number,number], point:{x:number,y:number}) => void,
+ *   onMarkerMoved?: (index:number, lonlat:[number,number]) => void}} [opts]
+ */
+export function createMap(container, opts = {}) {
+  ensureProtocol();
+  const onTap = opts.onTap || (() => {});
+  const onMarkerMoved = opts.onMarkerMoved || (() => {});
+  const state = { dark: !!opts.dark, routes: [], activeId: null, points: [], cursor: null, source: opts.blob ? "saved-basemap" : abs("data/basemap.pmtiles") };
+  let localPm = null;
+  if (opts.blob) {
+    localPm = new window.pmtiles.PMTiles(new BlobSource(opts.blob, "saved-basemap"));
+    protocol.add(localPm);
+  }
+  let markers = [];
+  let cursorMarker = null;
+
+  const sourceUrl = () => "pmtiles://" + state.source;
+
+  const map = new maplibregl.Map({
+    container,
+    style: buildStyle(state.dark, sourceUrl()),
+    center: regionCenter(),
+    zoom: 8,
+    minZoom: 5,
+    maxZoom: 16,
+    maxPitch: 0,
+    dragRotate: false,
+    touchPitch: false,
+    // Attribution is added below at top-left, so the bottom sheet can never cover it.
+    attributionControl: false,
+  });
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  map.addControl(new maplibregl.AttributionControl({ compact: false }), "top-left");
+
+  map.on("click", (e) => onTap([e.lngLat.lng, e.lngLat.lat], { x: e.point.x, y: e.point.y }));
+
+  // A new style (theme change or a local basemap) drops our layers, so add them back here.
+  map.on("style.load", () => {
+    if (!map.getSource("routes")) {
+      map.addSource("routes", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "routes-other", type: "line", source: "routes", filter: ["!", ["get", "active"]],
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": OTHER_ROUTE, "line-width": 3, "line-opacity": 0.85 } });
+      map.addLayer({ id: "routes-casing", type: "line", source: "routes", filter: ["get", "active"],
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": CASING, "line-width": 9 } });
+      map.addLayer({ id: "routes-active", type: "line", source: "routes", filter: ["get", "active"],
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": YELLOW, "line-width": 5 } });
+    }
+    drawRoutes();
+  });
+
+  function drawRoutes() {
+    const src = map.getSource("routes");
+    if (!src) return;
+    const features = state.routes.map((r) => {
+      const f = lineOf(r);
+      f.properties.active = r.id === state.activeId;
+      return f;
+    });
+    // Draw the active route last so it sits on top.
+    features.sort((a, b) => Number(a.properties.active) - Number(b.properties.active));
+    src.setData({ type: "FeatureCollection", features });
+  }
+
+  function drawPoints() {
+    markers.forEach((m) => m.remove());
+    markers = state.points.map((p, i) => {
+      const el = document.createElement("div");
+      el.className = "pin " + p.role;
+      el.textContent = p.label;
+      el.setAttribute("aria-hidden", "true");
+      const marker = new maplibregl.Marker({ element: el, draggable: true })
+        .setLngLat([p.lon, p.lat])
+        .addTo(map);
+      marker.on("dragend", () => {
+        const ll = marker.getLngLat();
+        onMarkerMoved(i, [ll.lng, ll.lat]);
+      });
+      return marker;
+    });
+  }
+
+  function drawCursor() {
+    if (!state.cursor) {
+      if (cursorMarker) cursorMarker.remove();
+      cursorMarker = null;
+      return;
+    }
+    if (!cursorMarker) {
+      const el = document.createElement("div");
+      el.className = "cursor-dot";
+      el.setAttribute("aria-hidden", "true");
+      cursorMarker = new maplibregl.Marker({ element: el }).setLngLat(state.cursor).addTo(map);
+    } else {
+      cursorMarker.setLngLat(state.cursor);
+    }
+  }
+
+  /** centerOn and reveal leave their padding on the map, and fitBounds adds to it. Too much and it gives up. */
+  const clearPadding = () => map.setPadding({ top: 0, right: 0, bottom: 0, left: 0 });
+
+  return {
+    map,
+    /** @param {object[]} routes @param {string|null} activeId */
+    setRoutes(routes, activeId) {
+      state.routes = routes || [];
+      state.activeId = activeId || null;
+      drawRoutes();
+    },
+    /** @param {{lon:number,lat:number,role:string,label:string}[]} points */
+    setPoints(points) {
+      state.points = points || [];
+      drawPoints();
+    },
+    /** @param {[number,number]|null} lonlat */
+    setCursor(lonlat) {
+      state.cursor = lonlat || null;
+      drawCursor();
+    },
+    /**
+     * Fit the view to a route, keeping the sheet's area clear.
+     * @param {{coords:number[][]}} route
+     * @param {{top?:number,right?:number,bottom?:number,left?:number}} [pad]
+     */
+    fit(route, pad = {}) {
+      let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+      for (const c of route.coords) {
+        if (c[0] < w) w = c[0];
+        if (c[0] > e) e = c[0];
+        if (c[1] < s) s = c[1];
+        if (c[1] > n) n = c[1];
+      }
+      const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      clearPadding();
+      map.fitBounds([[w, s], [e, n]], {
+        padding: { top: pad.top ?? 40, right: pad.right ?? 30, bottom: pad.bottom ?? 40, left: pad.left ?? 30 },
+        maxZoom: 15,
+        duration: reduce ? 0 : 500,
+      });
+    },
+    /** @param {[number,number]} lonlat @param {number} [zoom] */
+    /** Centre a point in the visible area. pad keeps it clear of the bottom sheet. */
+    centerOn(lonlat, zoom = 14, pad = null) {
+      map.jumpTo({ center: lonlat, zoom: Math.max(map.getZoom(), zoom), padding: pad || {} });
+    },
+    /** Pan only if the point sits under the sheet (pad.bottom) or at the edge. */
+    reveal(lonlat, pad = null) {
+      const p = map.project(lonlat);
+      const h = map.getContainer().clientHeight;
+      const covered = h - ((pad && pad.bottom) || 0);
+      if (p.y > 24 && p.y < covered - 30) return;
+      const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      map.easeTo({ center: lonlat, padding: pad || {}, duration: reduce ? 0 : 400 });
+    },
+    /** Screen position of a point, relative to the map container. */
+    project(lonlat) {
+      const p = map.project(lonlat);
+      return { x: p.x, y: p.y };
+    },
+    /** Fit the whole region box. */
+    fitRegion(bbox, pad = {}) {
+      const [w, s, e, n] = bbox;
+      clearPadding();
+      map.fitBounds([[w, s], [e, n]], { animate: false, padding: pad });
+    },
+    /** Switch light and dark. The style is rebuilt; routes and pins are redrawn after it loads. */
+    setDark(dark) {
+      if (dark === state.dark) return;
+      state.dark = dark;
+      map.setStyle(buildStyle(state.dark, sourceUrl()), { diff: false });
+    },
+    /**
+     * Use a saved basemap Blob (read by byte range), or the network file when null.
+     * @param {Blob|null} blob
+     */
+    setBasemapBlob(blob) {
+      const lib = /** @type {any} */ (window).pmtiles;
+      if (blob) {
+        const key = "saved-basemap";
+        localPm = new lib.PMTiles(new BlobSource(blob, key));
+        protocol.add(localPm);
+        state.source = key;
+      } else {
+        state.source = abs("data/basemap.pmtiles");
+      }
+      map.setStyle(buildStyle(state.dark, sourceUrl()), { diff: false });
+    },
+  };
+}

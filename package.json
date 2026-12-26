@@ -1,0 +1,13 @@
+{
+  "name": "loopback",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/engine/*.test.js",
+    "e2e": "playwright test -c tests/e2e/playwright.config.js",
+    "stamp": "node tools/stamp.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

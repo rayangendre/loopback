@@ -1,0 +1,43 @@
+{
+  "basemapDate": "2026-12-26",
+  "bbox": [
+    -123.1,
+    36.9,
+    -121.5,
+    38.4
+  ],
+  "bytes": {
+    "basemap": 32045572,
+    "graph": 13978388,
+    "places": 75549
+  },
+  "counts": {
+    "degenerateEdges": 0,
+    "droppedWays": {
+      "access": 45065,
+      "bicycle_no": 10986,
+      "construction": 383,
+      "driveway": 151085,
+      "golf_cart": 2267,
+      "motorway": 14312,
+      "no_bike_tag": 287685,
+      "not_bike_type": 1809,
+      "steps": 9192
+    },
+    "edges": 659360,
+    "noDirectionEdges": 0,
+    "nodes": 521751,
+    "places": 5052,
+    "sccRemoved": {
+      "edges": 4655,
+      "nodes": 28950
+    },
+    "weakRemoved": {
+      "edges": 19122,
+      "nodes": 24541
+    }
+  },
+  "formatVersion": 1,
+  "osmDate": "2026-12-25",
+  "region": "full"
+}

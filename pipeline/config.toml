@@ -1,0 +1,119 @@
+# Loopback data pipeline settings (PLAN.md section 3). Read by pipeline/build.py.
+
+[source]
+pbf_url = "https://download.geofabrik.de/north-america/us/california/norcal-latest.osm.pbf"
+pbf_file = "norcal-latest.osm.pbf"
+dem_url = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+dem_zoom = 13
+protomaps_builds = "https://build-metadata.protomaps.dev/builds.json"
+protomaps_base = "https://build.protomaps.com/"
+
+[regions.dev]
+bbox = [-122.30, 37.70, -121.75, 38.05]   # west, south, east, north
+basemap_maxzoom = 15
+
+[regions.full]
+bbox = [-123.10, 36.90, -121.50, 38.40]
+basemap_maxzoom = 13
+
+[limits]
+basemap_budget_mb = 60
+graph_budget_mb = 15
+
+[elevation]
+sample_m = 30.0          # one sample about every 30 m along an edge
+smooth_m = 100.0         # moving average window along an edge
+climb_hysteresis_m = 3.0 # a climb counts only after it exceeds this
+download_threads = 24
+download_retries = 4
+
+# ---- access -------------------------------------------------------------
+[access]
+bike_yes = ["yes", "designated", "permissive", "destination"]
+bike_no = ["no", "dismount"]
+private_values = ["no", "private"]
+drop_service = ["driveway", "parking_aisle", "drive-through"]
+golf_cart_values = ["cartpath", "cart_path"]
+
+# OSM highway value (without _link) -> class name. Anything else is dropped.
+[highway_class]
+cycleway = "cycleway"
+path = "path"
+bridleway = "path"
+footway = "footway"
+pedestrian = "footway"
+track = "track"
+living_street = "living_street"
+residential = "residential"
+service = "service"
+unclassified = "unclassified"
+road = "road"
+tertiary = "tertiary"
+secondary = "secondary"
+primary = "primary"
+trunk = "trunk"
+
+# Class name -> index stored in edgeFlags bits 9-12 (contract).
+[class_index]
+cycleway = 0
+path = 1
+footway = 2
+track = 3
+living_street = 4
+residential = 5
+service = 6
+unclassified = 7
+tertiary = 8
+secondary = 9
+primary = 10
+trunk = 11
+road = 12
+
+# ---- traffic stress (1 to 4) -------------------------------------------
+[stress]
+max_level = 4
+protected_values = ["track", "separate", "opposite_track"]
+painted_values = ["lane", "opposite_lane"]
+# Base level by class.
+[stress.base]
+cycleway = 1
+path = 1
+footway = 1
+track = 1
+living_street = 1
+residential = 2
+service = 2
+unclassified = 3
+road = 3
+tertiary = 3
+secondary = 4
+primary = 4
+trunk = 4
+[stress.rules]
+protected_on_big_road_max = 2   # protected lane on tertiary or bigger
+painted_lane_secondary_max = 3  # secondary with a painted bike lane
+speed_raise_mph = 40            # +1 level at this speed or more without protection
+big_road_classes = ["tertiary", "secondary", "primary", "trunk"]
+vehicle_classes = ["living_street", "residential", "service", "unclassified", "road", "tertiary", "secondary", "primary", "trunk"]
+
+# Used when a road has no maxspeed tag (flagged as assumed).
+[speed_default_mph]
+trunk = 55
+primary = 45
+secondary = 35
+tertiary = 30
+unclassified = 25
+residential = 25
+road = 25
+service = 15
+living_street = 10
+
+# ---- surface --------------------------------------------------------------
+# Surface index: 0 paved, 1 good unpaved, 2 rough, 3 unknown (treated as paved).
+[surface]
+paved = ["asphalt", "paved", "concrete", "concrete:plates", "concrete:lanes", "paving_stones", "bricks", "metal", "chipseal", "wood"]
+good_unpaved = ["gravel", "fine_gravel", "compacted"]
+rough = ["dirt", "earth", "ground", "grass", "mud", "sand", "unpaved", "woodchips", "rock", "pebblestone", "cobblestone", "unhewn_cobblestone", "sett", "clay", "salt", "snow", "ice"]
+# Untagged surface on path or track: tracktype grade3 to grade5 is rough, otherwise good unpaved.
+untagged_path_good = ["path", "track"]
+tracktype_rough = ["grade3", "grade4", "grade5"]
